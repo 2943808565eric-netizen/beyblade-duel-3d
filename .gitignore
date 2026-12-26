@@ -1,0 +1,19 @@
+# Blender auto-backup files
+*.blend1
+*.blend2
+
+# Archives & packaging outputs
+*.zip
+
+# Node dependencies (if added later)
+node_modules/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
