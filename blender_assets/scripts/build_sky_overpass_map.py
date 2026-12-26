@@ -31,28 +31,25 @@ os.makedirs(os.path.dirname(GLB_OUT), exist_ok=True)
 
 
 # ==============================================================================
-# SHARED EXACT GEOMETRY CONSTANTS (identical 1:1 to beyblade_duel_3d.html!)
+# SHARED EXACT GEOMETRY CONSTANTS (identical 1:1 to beyblade_duel_3d.html & export_sky_overpass_glb.py!)
 # ==============================================================================
-C0_X, C0_Y = 0.0, -70.0
-R0 = 315.0
-R_PIT = 148.0
+C0_X, C0_Y = 0.0, 0.0
+R0 = 455.0
+R_PIT = 165.0
+Z_LOWER = 20.0
 
-C1_X, C1_Y = 24.0, 148.0
-R_UNDER = 150.0
-Z_UNDER = 28.0
+C1_X, C1_Y = 0.0, 140.0
+R_UNDER = 140.0
+Z_UNDER = Z_LOWER
 R1_IN = 96.0
 R1_OUT = 216.0
 R1_MID = 0.5 * (R1_IN + R1_OUT)  # 156.0
-UPPER_ANG_MIN_DEG = -38.0
-UPPER_ANG_MAX_DEG = 196.0
+UPPER_ANG_MIN_DEG = -20.0
+UPPER_ANG_MAX_DEG = 186.0
 
 
 def z_lower_main(r0):
-    if r0 <= R_PIT:
-        u = r0 / R_PIT
-        return -30.0 + 54.0 * (u * u)
-    u = max(0.0, min(1.0, (r0 - R_PIT) / (R0 - R_PIT)))
-    return 24.0 + 26.0 * (u ** 1.6)
+    return Z_LOWER
 
 
 def z_upper(r1):
@@ -60,8 +57,8 @@ def z_upper(r1):
     return 134.0 + 16.0 * (u ** 1.4)
 
 
-# Exact horseshoe endpoint midpoints (r1 = 156, z ≈ 140.0)
-Z_UP_MID = z_upper(R1_MID)  # ~140.06
+# Exact horseshoe endpoint midpoints (r1 = 156, z ≈ 140.06)
+Z_UP_MID = z_upper(R1_MID)
 P3_EXACT = (
     C1_X + R1_MID * math.cos(math.radians(UPPER_ANG_MAX_DEG)),
     C1_Y + R1_MID * math.sin(math.radians(UPPER_ANG_MAX_DEG)),
@@ -73,43 +70,42 @@ Q0_EXACT = (
     Z_UP_MID,
 )
 
-# Exact pit exit elevation at Q3 = (108, -22)
-Q3_X, Q3_Y = 108.0, -22.0
-Q3_Z = z_lower_main(math.hypot(Q3_X - C0_X, Q3_Y - C0_Y))
+# Exact flat floor landing at Q3 = (98, -118)
+Q3_X, Q3_Y = 98.0, -118.0
+Q3_Z = Z_LOWER
 
 RAMP_UP_PTS = [
-    (-222.0, -48.0, 34.0),
-    (-218.0,  16.0, 68.0),
-    (-146.0,  52.0, 114.0),
+    (-188.0, -130.0, Z_LOWER),
+    (-176.0,  -40.0, Z_LOWER),
+    (-146.2,   38.2, Z_UP_MID),
     P3_EXACT,
 ]
-RAMP_UP_HW = 58.0
+RAMP_UP_HW = 60.0
 
 RAMP_DN_PTS = [
     Q0_EXACT,
-    (128.0,  18.0, 96.0),
-    (116.0,  -4.0, 46.0),
+    (121.3,   17.1, Z_UP_MID),
+    (112.0,  -45.0, Z_LOWER),
     (Q3_X, Q3_Y, Q3_Z),
 ]
-RAMP_DN_HW = 54.0
+RAMP_DN_HW = 60.0
 
-# Lower Knockout Gaps around C0 (rad, halfWidth)
+# Lower Knockout Gaps around C0 (rad, halfWidth) — ONLY openings in full 360-deg lower wall!
 LOWER_GAPS = [
-    (2.83, 0.20),   # Front-left U-cutout dip (~162 deg)
-    (-0.56, 0.20),  # Front-right dip (~-32 deg)
+    (2.83, 0.15),   # Mid-left knockout gap (~162 deg)
+    (-0.56, 0.15),  # Front-right knockout gap (~-32 deg)
 ]
 
-# Lower wall skip arc around C0 (completely clear of Under-Bridge Bay & Ramp_Up!)
-LOWER_WALL_SKIP_DEG_MIN = 52.0
-LOWER_WALL_SKIP_DEG_MAX = 150.0
+PIER_DEGS = [25.0, 90.0, 155.0]
+PIER_R = 204.0
 
-# Slimmed 5 Tactical Buff Pads (1 per element, wide open uncluttered deck!)
+# 5 Tactical Buff Pads (1 per element)
 BUFF_PADS = [
-    ( -78.0,  268.0, 1, "lightning"),  # Upper-left sky-loop
-    (  78.0,  294.0, 1, "flame"),      # Upper rear-right peak
-    (-176.0, -214.0, 0, "shield"),     # Lower front-left outer track
-    ( 176.0, -214.0, 0, "gear"),       # Lower front-right outer track
-    (  24.0,  148.0, 0, "vortex"),     # Directly beneath upper sky-hole
+    ( -98.0,  258.0, 1, "lightning"),  # Upper-left sky-loop
+    (  98.0,  258.0, 1, "flame"),      # Upper-right sky-loop
+    (-320.0, -140.0, 0, "shield"),     # Lower outer-left wide track (outside Ramp_Up!)
+    ( 320.0, -140.0, 0, "gear"),       # Lower outer-right wide track
+    (   0.0,  140.0, 0, "vortex"),     # Directly beneath upper sky-hole
 ]
 
 
@@ -147,16 +143,7 @@ def bezier3_tan(pts, t):
 
 
 def z_lower(x, y):
-    r0 = math.hypot(x - C0_X, y - C0_Y)
-    zl = z_lower_main(r0)
-    r1 = math.hypot(x - C1_X, y - C1_Y)
-    if r1 < R_UNDER:
-        zu = Z_UNDER + 12.0 * ((r1 / R_UNDER) ** 2.2)
-        if r0 <= R0:
-            w = clamp((r0 - (R0 - 55.0)) / 55.0, 0.0, 1.0)
-            return zl * (1.0 - w) + zu * w
-        return zu
-    return zl
+    return Z_LOWER
 
 
 # ==============================================================================
@@ -221,6 +208,7 @@ def build_materials():
         "trim":       make_mat("Mat_Wall_Trim",      (0.38, 0.44, 0.52), metallic=0.86, roughness=0.24, coat=0.20),
         "neon_amber": make_mat("Mat_Neon_Amber",     (1.00, 0.56, 0.14), metallic=0.10, roughness=0.15, emission=(1.00, 0.55, 0.12), emission_str=2.8),
         "neon_cyan":  make_mat("Mat_Neon_Cyan",      (0.16, 0.84, 1.00), metallic=0.10, roughness=0.15, emission=(0.12, 0.82, 1.00), emission_str=2.8),
+        "hazard":     make_mat("Mat_Gap_Hazard",     (1.00, 0.24, 0.16), metallic=0.10, roughness=0.18, emission=(1.00, 0.22, 0.14), emission_str=3.0),
         "pad_light":  make_mat("Mat_Pad_Lightning",  (0.22, 0.86, 1.00), metallic=0.15, roughness=0.15, emission=(0.20, 0.85, 1.00), emission_str=3.0),
         "pad_flame":  make_mat("Mat_Pad_Flame",      (1.00, 0.30, 0.18), metallic=0.15, roughness=0.15, emission=(1.00, 0.28, 0.14), emission_str=3.0),
         "pad_shield": make_mat("Mat_Pad_Shield",     (0.98, 0.76, 0.16), metallic=0.20, roughness=0.15, emission=(0.98, 0.72, 0.14), emission_str=2.8),
@@ -330,11 +318,11 @@ def add_cyl(name, r_mm, z0_mm, z1_mm, segs, xy_mm, mat, col):
 
 
 # ==============================================================================
-# 1. LOWER MAIN DECK, PIT, HULL, RIBS & UNDER-BRIDGE BAY (LEAN!)
+# 1. FLAT ENLARGED LOWER DECK, FULL 360-DEG SOLID WALL, GAP POSTS & HAZARDS
 # ==============================================================================
 def build_lower_deck(mats, col):
     parts = []
-    segs = 64
+    segs = 96
 
     def build_radial_band(bm, r_start, r_end, n_r):
         grid = []
@@ -352,23 +340,23 @@ def build_lower_deck(mats, col):
                 bm.faces.new((grid[ri][si], grid[ri + 1][si], grid[ri + 1][nsi], grid[ri][nsi]))
 
     bm_pit = bmesh.new()
-    build_radial_band(bm_pit, 0.0, R_PIT, 7)
-    parts.append(finish_obj(bm_pit, "Lower_CentralPit", mats["pit"], col, smooth_deg=48.0, force_up=True))
+    build_radial_band(bm_pit, 0.0, R_PIT, 3)
+    parts.append(finish_obj(bm_pit, "Lower_CentralInlay", mats["pit"], col, smooth_deg=48.0, force_up=True))
 
     bm_top = bmesh.new()
-    build_radial_band(bm_top, R_PIT, R0 + 6.0, 6)
-    parts.append(finish_obj(bm_top, "Lower_OuterTerrace", mats["deck"], col, smooth_deg=42.0, force_up=True))
+    build_radial_band(bm_top, R_PIT, R0 + 6.0, 4)
+    parts.append(finish_obj(bm_top, "Lower_OuterDeck", mats["deck"], col, smooth_deg=42.0, force_up=True))
 
-    # Exterior dark-slate hull bowl
+    # Exterior dark-slate hull skirt around enlarged R0 = 455
     bm_hull = bmesh.new()
     hull_prof = [
-        (0.0,   -48.0),
-        (195.0, -48.0),
-        (278.0, -32.0),
-        (322.0,   6.0),
-        (338.0,  28.0),
-        (338.0,  52.0),
-        (315.0,  52.0),
+        (0.0,      -36.0),
+        (R0 - 80,  -36.0),
+        (R0 - 15,  -22.0),
+        (R0 + 18,    2.0),
+        (R0 + 26,   22.0),
+        (R0 + 24,   Z_LOWER),
+        (R0,        Z_LOWER),
     ]
     h_rings = []
     for r_mm, z_mm in hull_prof:
@@ -392,28 +380,22 @@ def build_lower_deck(mats, col):
                 bm_hull.faces.new((r0[i], r1[i], r1[ni], r0[ni]))
     parts.append(finish_obj(bm_hull, "Lower_HullSkirt", mats["hull"], col, smooth_deg=38.0))
 
-    # Lower Outer Bumper Wall — strictly SKIPS [52 deg .. 150 deg] so ZERO overlap w/ Under-Bridge or Ramp_Up!
+    # Full 360-deg Solid Outer Bumper Wall — interrupted ONLY at LOWER_GAPS!
     bm_wall = bmesh.new()
     bm_trim = bmesh.new()
-    for si in range(segs):
-        a0 = (2.0 * math.pi * si) / segs
-        a1 = (2.0 * math.pi * (si + 1)) / segs
+    wall_segs = 128
+    h_wall = 42.0
+    ri, ro = R0, R0 + 24.0
+    for si in range(wall_segs):
+        a0 = (2.0 * math.pi * si) / wall_segs
+        a1 = (2.0 * math.pi * (si + 1)) / wall_segs
         am = 0.5 * (a0 + a1)
-        deg = math.degrees(am)
-        if LOWER_WALL_SKIP_DEG_MIN <= deg <= LOWER_WALL_SKIP_DEG_MAX:
-            continue
         am_n = math.atan2(math.sin(am), math.cos(am))
-        h_wall = 36.0
-        for ga, hw in LOWER_GAPS:
-            d = abs(angle_diff(am_n, ga))
-            if d < hw + 0.14:
-                t = clamp((d - hw * 0.65) / (hw * 0.35 + 0.14), 0.0, 1.0)
-                h_wall = min(h_wall, 6.0 + 30.0 * (t * t))
-
+        if any(abs(angle_diff(am_n, ga)) < hw for ga, hw in LOWER_GAPS):
+            continue
         c0, s0 = math.cos(a0), math.sin(a0)
         c1, s1 = math.cos(a1), math.sin(a1)
-        z0 = z_lower_main(R0)
-        ri, ro = R0, R0 + 22.0
+        z0 = Z_LOWER
         p = [
             bm_wall.verts.new(((C0_X + ri * c0) * MM, (C0_Y + ri * s0) * MM, (z0 - 2.0) * MM)),
             bm_wall.verts.new(((C0_X + ro * c0) * MM, (C0_Y + ro * s0) * MM, (z0 - 2.0) * MM)),
@@ -425,18 +407,17 @@ def build_lower_deck(mats, col):
             bm_wall.verts.new(((C0_X + ri * c1) * MM, (C0_Y + ri * s1) * MM, (z0 + h_wall) * MM)),
         ]
         bm_wall.faces.new((p[4], p[5], p[6], p[7]))
-        bm_wall.faces.new((p[3], p[2], p[6], p[7]))
         bm_wall.faces.new((p[0], p[3], p[7], p[4]))
         bm_wall.faces.new((p[1], p[2], p[6], p[5]))
         qt = [
-            bm_trim.verts.new(((C0_X + (ri - 1.5) * c0) * MM, (C0_Y + (ri - 1.5) * s0) * MM, (z0 + h_wall - 2.0) * MM)),
-            bm_trim.verts.new(((C0_X + (ro + 2.5) * c0) * MM, (C0_Y + (ro + 2.5) * s0) * MM, (z0 + h_wall - 2.0) * MM)),
-            bm_trim.verts.new(((C0_X + (ro + 2.5) * c1) * MM, (C0_Y + (ro + 2.5) * s1) * MM, (z0 + h_wall - 2.0) * MM)),
-            bm_trim.verts.new(((C0_X + (ri - 1.5) * c1) * MM, (C0_Y + (ri - 1.5) * s1) * MM, (z0 + h_wall - 2.0) * MM)),
-            bm_trim.verts.new(((C0_X + (ri - 1.5) * c0) * MM, (C0_Y + (ri - 1.5) * s0) * MM, (z0 + h_wall + 5.5) * MM)),
-            bm_trim.verts.new(((C0_X + (ro + 2.5) * c0) * MM, (C0_Y + (ro + 2.5) * s0) * MM, (z0 + h_wall + 5.5) * MM)),
-            bm_trim.verts.new(((C0_X + (ro + 2.5) * c1) * MM, (C0_Y + (ro + 2.5) * s1) * MM, (z0 + h_wall + 5.5) * MM)),
-            bm_trim.verts.new(((C0_X + (ri - 1.5) * c1) * MM, (C0_Y + (ri - 1.5) * s1) * MM, (z0 + h_wall + 5.5) * MM)),
+            bm_trim.verts.new(((C0_X + (ri - 1.5) * c0) * MM, (C0_Y + (ri - 1.5) * s0) * MM, (z0 + h_wall - 1.5) * MM)),
+            bm_trim.verts.new(((C0_X + (ro + 2.5) * c0) * MM, (C0_Y + (ro + 2.5) * s0) * MM, (z0 + h_wall - 1.5) * MM)),
+            bm_trim.verts.new(((C0_X + (ro + 2.5) * c1) * MM, (C0_Y + (ro + 2.5) * s1) * MM, (z0 + h_wall - 1.5) * MM)),
+            bm_trim.verts.new(((C0_X + (ri - 1.5) * c1) * MM, (C0_Y + (ri - 1.5) * s1) * MM, (z0 + h_wall - 1.5) * MM)),
+            bm_trim.verts.new(((C0_X + (ri - 1.5) * c0) * MM, (C0_Y + (ri - 1.5) * s0) * MM, (z0 + h_wall + 6.0) * MM)),
+            bm_trim.verts.new(((C0_X + (ro + 2.5) * c0) * MM, (C0_Y + (ro + 2.5) * s0) * MM, (z0 + h_wall + 6.0) * MM)),
+            bm_trim.verts.new(((C0_X + (ro + 2.5) * c1) * MM, (C0_Y + (ro + 2.5) * s1) * MM, (z0 + h_wall + 6.0) * MM)),
+            bm_trim.verts.new(((C0_X + (ri - 1.5) * c1) * MM, (C0_Y + (ri - 1.5) * s1) * MM, (z0 + h_wall + 6.0) * MM)),
         ]
         bm_trim.faces.new((qt[4], qt[5], qt[6], qt[7]))
         bm_trim.faces.new((qt[0], qt[3], qt[7], qt[4]))
@@ -444,46 +425,41 @@ def build_lower_deck(mats, col):
     parts.append(finish_obj(bm_wall, "Lower_BumperWall", mats["deck"], col, smooth_deg=34.0))
     parts.append(finish_obj(bm_trim, "Lower_WallTrim", mats["trim"], col, smooth_deg=32.0))
 
-    # 8 Exterior Structural Buttress Ribs along solid front/side hull arc
-    for i, deg in enumerate([-162.0, -132.0, -104.0, -76.0, -48.0, -18.0, 12.0, 38.0]):
+    # Gap End-Posts & Glowing Red Hazard Threshold Strips
+    for gi, (ga, hw) in enumerate(LOWER_GAPS):
+        for sgn_i, sgn in enumerate((-1.0, 1.0)):
+            pa = ga + sgn * hw
+            px = C0_X + (R0 + 12.0) * math.cos(pa)
+            py = C0_Y + (R0 + 12.0) * math.sin(pa)
+            parts.append(add_cyl(f"GapPost_{gi}_{sgn_i}", 15.0, Z_LOWER - 2.0, Z_LOWER + h_wall + 8.0, 16, (px, py), mats["trim"], col))
+            parts.append(add_cyl(f"GapPostGlow_{gi}_{sgn_i}", 16.2, Z_LOWER + h_wall + 3.0, Z_LOWER + h_wall + 7.0, 16, (px, py), mats["hazard"], col))
+        in_p, out_p = [], []
+        for k in range(13):
+            a = (ga - hw) + (2.0 * hw) * (k / 12.0)
+            in_p.append((C0_X + (R0 - 16.0) * math.cos(a), C0_Y + (R0 - 16.0) * math.sin(a), Z_LOWER + 0.8))
+            out_p.append((C0_X + (R0 + 4.0) * math.cos(a), C0_Y + (R0 + 4.0) * math.sin(a), Z_LOWER + 0.8))
+        parts.append(make_ribbon(f"GapHazard_{gi}", in_p, out_p, 1.8, mats["hazard"], col, closed=False, smooth_deg=38.0))
+
+    # 12 Exterior Structural Buttress Ribs along solid hull arc
+    for i in range(12):
+        deg = i * 30.0 + 15.0
         a = math.radians(deg)
-        rx = C0_X + 332.0 * math.cos(a)
-        ry = C0_Y + 332.0 * math.sin(a)
-        parts.append(add_box(f"Lower_HullRib_{i}", 26.0, 20.0, 96.0, (rx, ry, 28.0), (0.0, 12.0, deg), mats["trim"], col))
-
-    # Under-bridge circular catch bay directly beneath upper sky-hole
-    bm_ub = bmesh.new()
-    ub_segs, ub_rings = 44, 5
-    ug = []
-    for ri in range(ub_rings + 1):
-        r = R_UNDER * (ri / ub_rings)
-        z = Z_UNDER + 12.0 * ((r / R_UNDER) ** 2.2)
-        ug.append([bm_ub.verts.new(((C1_X + r * math.cos(2 * math.pi * si / ub_segs)) * MM,
-                                    (C1_Y + r * math.sin(2 * math.pi * si / ub_segs)) * MM,
-                                    z * MM)) for si in range(ub_segs)])
-    for ri in range(ub_rings):
-        for si in range(ub_segs):
-            nsi = (si + 1) % ub_segs
-            bm_ub.faces.new((ug[ri][si], ug[ri + 1][si], ug[ri + 1][nsi], ug[ri][nsi]))
-    parts.append(finish_obj(bm_ub, "Lower_UnderBridgeDeck", mats["deck"], col, smooth_deg=42.0))
-    parts.append(add_cyl("Lower_UnderBridgeBase", R_UNDER + 8.0, -48.0, Z_UNDER - 2.0, 36, (C1_X, C1_Y), mats["hull"], col))
-
-    ub_in, ub_out = [], []
-    for i in range(30):
-        a = math.radians(-10.0 + 200.0 * (i / 29.0))
-        ub_in.append((C1_X + R_UNDER * math.cos(a), C1_Y + R_UNDER * math.sin(a), Z_UNDER + 2.0))
-        ub_out.append((C1_X + (R_UNDER + 16.0) * math.cos(a), C1_Y + (R_UNDER + 16.0) * math.sin(a), Z_UNDER + 2.0))
-    parts.append(make_ribbon("Lower_UnderBridgeWall", ub_in, ub_out, 36.0, mats["hull"], col, closed=False, smooth_deg=34.0))
+        am_n = math.atan2(math.sin(a), math.cos(a))
+        if any(abs(angle_diff(am_n, ga)) < hw + 0.12 for ga, hw in LOWER_GAPS):
+            continue
+        rx = C0_X + (R0 + 26.0) * math.cos(a)
+        ry = C0_Y + (R0 + 26.0) * math.sin(a)
+        parts.append(add_box(f"Lower_HullRib_{i}", 26.0, 20.0, 92.0, (rx, ry, 20.0), (0.0, 10.0, deg), mats["trim"], col))
 
     return parts
 
 
 # ==============================================================================
-# 2. TRUE OPEN 234-DEG UPPER HORSESHOE SKY-LOOP + SKY-HOLE + 3 OUTER PIERS
+# 2. UPPER 206-DEG HORSESHOE SKY-LOOP + SKY-HOLE + 3 SOLID SUPPORT PIERS
 # ==============================================================================
 def build_upper_horseshoe(mats, col):
     parts = []
-    arc_segs = 44
+    arc_segs = 48
     r_steps = 5
     deck_thick = 16.0
 
@@ -507,11 +483,9 @@ def build_upper_horseshoe(mats, col):
         for si in range(arc_segs):
             bm_up.faces.new((top_g[ri][si], top_g[ri + 1][si], top_g[ri + 1][si + 1], top_g[ri][si + 1]))
             bm_up.faces.new((bot_g[ri][si + 1], bot_g[ri + 1][si + 1], bot_g[ri + 1][si], bot_g[ri][si]))
-    # Inner & outer curved skirts
     for si in range(arc_segs):
         bm_up.faces.new((bot_g[0][si], top_g[0][si], top_g[0][si + 1], bot_g[0][si + 1]))
         bm_up.faces.new((top_g[-1][si], bot_g[-1][si], bot_g[-1][si + 1], top_g[-1][si + 1]))
-    # End caps (seam faces where ramps attach flush!)
     for ri in range(r_steps):
         bm_up.faces.new((bot_g[ri][0], bot_g[ri + 1][0], top_g[ri + 1][0], top_g[ri][0]))
         bm_up.faces.new((top_g[ri][-1], top_g[ri + 1][-1], bot_g[ri + 1][-1], bot_g[ri][-1]))
@@ -538,23 +512,29 @@ def build_upper_horseshoe(mats, col):
     parts.append(make_ribbon("Upper_OuterWall", uw_in, uw_out, 38.0, mats["deck"], col, closed=False, smooth_deg=34.0))
     parts.append(make_ribbon("Upper_OuterWallTrim", ut_in, ut_out, 6.0, mats["trim"], col, closed=False, smooth_deg=32.0))
 
-    # 3 Structural Support Piers strictly outside Under-Bridge Bay (R = 204 around C1!)
-    for idx, deg in enumerate([25.0, 92.0, 160.0]):
+    # 3 Structural Support Piers standing cleanly on flat Z_LOWER deck
+    for idx, deg in enumerate(PIER_DEGS):
         a = math.radians(deg)
-        px = C1_X + 204.0 * math.cos(a)
-        py = C1_Y + 204.0 * math.sin(a)
-        parts.append(add_box(f"Upper_Pier_{idx}", 34.0, 26.0, 184.0, (px, py, 44.0), (0.0, 0.0, deg), mats["hull"], col))
-        parts.append(add_box(f"Upper_PierRib_{idx}", 40.0, 14.0, 184.0, (px + 12 * math.cos(a), py + 12 * math.sin(a), 44.0), (0.0, 0.0, deg), mats["trim"], col))
+        px = C1_X + PIER_R * math.cos(a)
+        py = C1_Y + PIER_R * math.sin(a)
+        z_bot, z_top = Z_LOWER - 2.0, 142.0
+        z_mid, h = 0.5 * (z_bot + z_top), z_top - z_bot
+        parts.append(add_box(f"Upper_Pier_{idx}", 34.0, 26.0, h, (px, py, z_mid), (0.0, 0.0, deg), mats["hull"], col))
+        parts.append(add_box(f"Upper_PierRib_{idx}", 40.0, 14.0, h, (px + 4 * math.cos(a), py + 4 * math.sin(a), z_mid), (0.0, 0.0, deg), mats["trim"], col))
+        parts.append(add_box(f"Upper_PierCollar_{idx}", 39.0, 31.0, 4.0, (px, py, Z_LOWER + 2.5), (0.0, 0.0, deg), mats["neon_cyan"], col))
 
     return parts
 
 
 # ==============================================================================
-# 3. EDGE-TO-EDGE BEZIER RAMPS (LEAN: 16 STATIONS x 6 CROSS STEPS)
+# 3. TANGENT-CONTINUOUS BEZIER RAMPS (FLUSH AT Z_LOWER & UPPER HORSESHOE)
 # ==============================================================================
-def build_ramp_loft(name, pts, hw, concave_depth, wall_h, thick, mats, col, taper_start=False, taper_end=False):
+def build_ramp_loft(name, pts, hw, concave_depth, wall_h, thick, mats, col,
+                    taper_start_in=False, taper_start_out=False,
+                    taper_end_in=False, taper_end_out=False,
+                    flush_start=False, flush_end=False):
     parts = []
-    n_st = 16
+    n_st = 20
     u_steps = 6
     bm_deck = bmesh.new()
     top_g, bot_g = [], []
@@ -569,26 +549,34 @@ def build_ramp_loft(name, pts, hw, concave_depth, wall_h, thick, mats, col, tape
         tlen = math.hypot(tx, ty) or 1.0
         nx, ny = ty / tlen, -tx / tlen
 
+        c_mult = 1.0
+        if flush_start and t < 0.16:
+            c_mult = t / 0.16
+        if flush_end and t > 0.84:
+            c_mult = min(c_mult, (1.0 - t) / 0.16)
+        cd = concave_depth * c_mult
+
         tr, br = [], []
         for ui in range(u_steps + 1):
             u = -1.0 + 2.0 * (ui / u_steps)
             x = px + nx * hw * u
             y = py + ny * hw * u
-            z = pz + concave_depth * (u * u)
+            z = pz + cd * (u * u)
+            zb = max(Z_LOWER - 2.0, z - thick)
             tr.append(bm_deck.verts.new((x * MM, y * MM, z * MM)))
-            br.append(bm_deck.verts.new((x * MM, y * MM, (z - thick) * MM)))
+            br.append(bm_deck.verts.new((x * MM, y * MM, zb * MM)))
         top_g.append(tr)
         bot_g.append(br)
 
-        z_edge = pz + concave_depth
+        z_edge = pz + cd
         left_in.append((px - nx * (hw - 2.0), py - ny * (hw - 2.0), z_edge - 2.0))
         left_out.append((px - nx * (hw + 14.0), py - ny * (hw + 14.0), z_edge - 2.0))
         right_in.append((px + nx * (hw - 2.0), py + ny * (hw - 2.0), z_edge - 2.0))
         right_out.append((px + nx * (hw + 14.0), py + ny * (hw + 14.0), z_edge - 2.0))
-        neon_l_in.append((px - nx * (hw - 8.5), py - ny * (hw - 8.5), z_edge + 0.6))
-        neon_l_out.append((px - nx * (hw - 4.8), py - ny * (hw - 4.8), z_edge + 0.6))
-        neon_r_in.append((px + nx * (hw - 8.5), py + ny * (hw - 8.5), z_edge + 0.6))
-        neon_r_out.append((px + nx * (hw - 4.8), py + ny * (hw - 4.8), z_edge + 0.6))
+        neon_l_in.append((px - nx * (hw - 8.5), py - ny * (hw - 8.5), z_edge + 0.8))
+        neon_l_out.append((px - nx * (hw - 4.8), py - ny * (hw - 4.8), z_edge + 0.8))
+        neon_r_in.append((px + nx * (hw - 8.5), py + ny * (hw - 8.5), z_edge + 0.8))
+        neon_r_out.append((px + nx * (hw - 4.8), py + ny * (hw - 4.8), z_edge + 0.8))
 
     for s in range(n_st - 1):
         for ui in range(u_steps):
@@ -598,23 +586,25 @@ def build_ramp_loft(name, pts, hw, concave_depth, wall_h, thick, mats, col, tape
         bm_deck.faces.new((top_g[s][-1], bot_g[s][-1], bot_g[s + 1][-1], top_g[s + 1][-1]))
     parts.append(finish_obj(bm_deck, f"{name}_Deck", mats["deck"], col, smooth_deg=42.0))
 
-    def make_tapered_wall(w_name, in_pts, out_pts):
+    def make_tapered_wall(w_name, in_pts, out_pts, t_start, t_end):
         bm_w = bmesh.new()
         n = len(in_pts)
         ib, it, ob, ot = [], [], [], []
         for i in range(n):
             t = i / (n - 1)
             mult = 1.0
-            if taper_start and t < 0.22:
-                mult = clamp(t / 0.22, 0.14, 1.0)
-            if taper_end and t > 0.76:
-                mult = min(mult, clamp((1.0 - t) / 0.24, 0.14, 1.0))
+            if t_start and t < 0.22:
+                mult = clamp(t / 0.22, 0.20, 1.0)
+            if t_end and t > 0.78:
+                mult = min(mult, clamp((1.0 - t) / 0.22, 0.20, 1.0))
             hh = wall_h * mult
             ix, iy, iz = in_pts[i]
             ox, oy, oz = out_pts[i]
-            ib.append(bm_w.verts.new((ix * MM, iy * MM, iz * MM)))
+            zb_i = min(iz, Z_LOWER) if iz < Z_LOWER + 32.0 else iz - 6.0
+            zb_o = min(oz, Z_LOWER) if oz < Z_LOWER + 32.0 else oz - 6.0
+            ib.append(bm_w.verts.new((ix * MM, iy * MM, zb_i * MM)))
             it.append(bm_w.verts.new((ix * MM, iy * MM, (iz + hh) * MM)))
-            ob.append(bm_w.verts.new((ox * MM, oy * MM, oz * MM)))
+            ob.append(bm_w.verts.new((ox * MM, oy * MM, zb_o * MM)))
             ot.append(bm_w.verts.new((ox * MM, oy * MM, (oz + hh) * MM)))
         for i in range(n - 1):
             bm_w.faces.new((it[i], ot[i], ot[i + 1], it[i + 1]))
@@ -625,21 +615,21 @@ def build_ramp_loft(name, pts, hw, concave_depth, wall_h, thick, mats, col, tape
         bm_w.faces.new((ob[-1], ib[-1], it[-1], ot[-1]))
         return finish_obj(bm_w, w_name, mats["trim"], col, smooth_deg=34.0)
 
-    parts.append(make_tapered_wall(f"{name}_WallL", left_in, left_out))
-    parts.append(make_tapered_wall(f"{name}_WallR", right_in, right_out))
+    parts.append(make_tapered_wall(f"{name}_WallL", left_in, left_out, taper_start_out, taper_end_out))
+    parts.append(make_tapered_wall(f"{name}_WallR", right_in, right_out, taper_start_in, taper_end_in))
     parts.append(make_ribbon(f"{name}_NeonL", neon_l_in, neon_l_out, 2.0, mats["neon_cyan"], col, closed=False, smooth_deg=42.0))
     parts.append(make_ribbon(f"{name}_NeonR", neon_r_in, neon_r_out, 2.0, mats["neon_amber"], col, closed=False, smooth_deg=42.0))
     return parts
 
 
 # ==============================================================================
-# 4. DUAL-TONE NEON TRACKS & 5 CLEAN ELEMENTAL BUFF PAD SOCKETS
+# 4. DUAL-TONE NEON TRACKS & 5 ELEMENTAL BUFF PAD SOCKETS
 # ==============================================================================
 def build_neon_and_pads(mats, col):
     parts = []
-    z_off = 1.2
+    z_off = 1.0
 
-    def add_circle_neon(name, cx, cy, r_mm, width, z_fn, mat, segs=48, a0_deg=0.0, a1_deg=360.0):
+    def add_circle_neon(name, cx, cy, r_mm, width, z_fn, mat, segs=64, a0_deg=0.0, a1_deg=360.0):
         closed = abs(a1_deg - a0_deg) >= 359.5
         cnt = segs if closed else segs + 1
         in_p, out_p = [], []
@@ -651,12 +641,12 @@ def build_neon_and_pads(mats, col):
             out_p.append((cx + ro * math.cos(a), cy + ro * math.sin(a), z_fn(r_mm) + z_off))
         parts.append(make_ribbon(name, in_p, out_p, 1.8, mat, col, closed=closed, smooth_deg=45.0))
 
-    add_circle_neon("Neon_PitLip_Amber", C0_X, C0_Y, R_PIT, 6.2, z_lower_main, mats["neon_amber"], segs=48)
-    add_circle_neon("Neon_LowerRace_Cyan", C0_X, C0_Y, 224.0, 5.0, z_lower_main, mats["neon_cyan"], segs=44, a0_deg=155.0, a1_deg=420.0)
-    add_circle_neon("Neon_LowerOuter_Amber", C0_X, C0_Y, 294.0, 4.4, z_lower_main, mats["neon_amber"], segs=44, a0_deg=172.0, a1_deg=406.0)
-    add_circle_neon("Neon_UnderBridge_Cyan", C1_X, C1_Y, 108.0, 4.8, lambda r: Z_UNDER + 12.0 * ((r / R_UNDER) ** 2.2), mats["neon_cyan"], segs=36)
-    add_circle_neon("Neon_UpperInner_Cyan", C1_X, C1_Y, 124.0, 4.6, z_upper, mats["neon_cyan"], segs=40, a0_deg=UPPER_ANG_MIN_DEG + 3.0, a1_deg=UPPER_ANG_MAX_DEG - 3.0)
-    add_circle_neon("Neon_UpperOuter_Amber", C1_X, C1_Y, 196.0, 4.6, z_upper, mats["neon_amber"], segs=40, a0_deg=UPPER_ANG_MIN_DEG + 3.0, a1_deg=UPPER_ANG_MAX_DEG - 3.0)
+    add_circle_neon("Neon_PitLip_Amber", C0_X, C0_Y, R_PIT, 5.5, z_lower_main, mats["neon_amber"], segs=64)
+    add_circle_neon("Neon_LowerRace_Cyan", C0_X, C0_Y, 310.0, 4.8, z_lower_main, mats["neon_cyan"], segs=72)
+    add_circle_neon("Neon_LowerOuter_Amber", C0_X, C0_Y, R0 - 22.0, 4.4, z_lower_main, mats["neon_amber"], segs=72)
+    add_circle_neon("Neon_UnderBridge_Cyan", C1_X, C1_Y, 102.0, 4.8, z_lower_main, mats["neon_cyan"], segs=40)
+    add_circle_neon("Neon_UpperInner_Cyan", C1_X, C1_Y, 124.0, 4.6, z_upper, mats["neon_cyan"], segs=44, a0_deg=UPPER_ANG_MIN_DEG + 3.0, a1_deg=UPPER_ANG_MAX_DEG - 3.0)
+    add_circle_neon("Neon_UpperOuter_Amber", C1_X, C1_Y, 196.0, 4.6, z_upper, mats["neon_amber"], segs=44, a0_deg=UPPER_ANG_MIN_DEG + 3.0, a1_deg=UPPER_ANG_MAX_DEG - 3.0)
 
     pad_mat_map = {
         "lightning": mats["pad_light"],
@@ -668,16 +658,16 @@ def build_neon_and_pads(mats, col):
     for idx, (px, py, tier, kind) in enumerate(BUFF_PADS):
         rp = 24.0 if kind != "vortex" else 34.0
         in_p, out_p = [], []
-        for s in range(18):
-            a = (2.0 * math.pi * s) / 18.0
+        for s in range(20):
+            a = (2.0 * math.pi * s) / 20.0
             xi, yi = px + (rp - 5.0) * math.cos(a), py + (rp - 5.0) * math.sin(a)
             xo, yo = px + rp * math.cos(a), py + rp * math.sin(a)
             if tier == 0:
-                zi = z_lower(xi, yi) + 2.0
-                zo = z_lower(xo, yo) + 2.0
+                zi = Z_LOWER + 1.6
+                zo = Z_LOWER + 1.6
             else:
-                zi = z_upper(math.hypot(xi - C1_X, yi - C1_Y)) + 2.0
-                zo = z_upper(math.hypot(xo - C1_X, yo - C1_Y)) + 2.0
+                zi = z_upper(math.hypot(xi - C1_X, yi - C1_Y)) + 1.6
+                zo = z_upper(math.hypot(xo - C1_X, yo - C1_Y)) + 1.6
             in_p.append((xi, yi, zi))
             out_p.append((xo, yo, zo))
         parts.append(make_ribbon(f"Pad_{idx}_{kind}", in_p, out_p, 2.2, pad_mat_map[kind], col, closed=True, smooth_deg=45.0))
@@ -766,12 +756,20 @@ def main():
     all_parts = []
     all_parts.extend(build_lower_deck(mats, col_arena))
     all_parts.extend(build_upper_horseshoe(mats, col_arena))
-    all_parts.extend(build_ramp_loft("Ramp_Up", RAMP_UP_PTS, RAMP_UP_HW, 2.5, 28.0, 12.0, mats, col_arena, taper_start=False, taper_end=True))
-    all_parts.extend(build_ramp_loft("Ramp_Down", RAMP_DN_PTS, RAMP_DN_HW, 6.0, 24.0, 12.0, mats, col_arena, taper_start=True, taper_end=True))
+    all_parts.extend(build_ramp_loft(
+        "Ramp_Up", RAMP_UP_PTS, RAMP_UP_HW, 2.5, 32.0, 12.0, mats, col_arena,
+        taper_start_in=False, taper_start_out=False, taper_end_in=True, taper_end_out=False,
+        flush_start=True, flush_end=False,
+    ))
+    all_parts.extend(build_ramp_loft(
+        "Ramp_Down", RAMP_DN_PTS, RAMP_DN_HW, 6.0, 30.0, 12.0, mats, col_arena,
+        taper_start_in=True, taper_start_out=False, taper_end_in=False, taper_end_out=False,
+        flush_start=False, flush_end=True,
+    ))
     all_parts.extend(build_neon_and_pads(mats, col_arena))
 
     stadium = apply_and_join(all_parts, "Sky_Overpass_Stadium", col_arena)
-    print(f"=== SKY OVERPASS v2 BUILT: polys={len(stadium.data.polygons)} P3={P3_EXACT} Q0={Q0_EXACT} Q3_Z={Q3_Z:.2f} ===")
+    print(f"=== SKY OVERPASS v3 BUILT: polys={len(stadium.data.polygons)} P3={P3_EXACT} Q0={Q0_EXACT} Q3_Z={Q3_Z:.2f} ===")
 
     bpy.ops.object.select_all(action="DESELECT")
     stadium.select_set(True)
