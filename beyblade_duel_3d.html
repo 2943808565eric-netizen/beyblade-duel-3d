@@ -1778,7 +1778,7 @@
   }
   const STADIUM_GLB_SCALE = 1000.0; // 1 mm in Blender = 1.0 game unit
   const STADIUM_GLB_MANIFEST = [
-    { mapId: 'sky_overpass', file: 'sky_overpass_stadium.glb', url: './assets/models/maps/sky_overpass_stadium.glb' },
+    { mapId: 'sky_overpass', file: 'sky_overpass_stadium.glb', url: './assets/models/maps/sky_overpass_stadium.glb?v=3.1' },
     { mapId: 'twin_valley',  file: 'twin_valley_stadium.glb',  url: './assets/models/maps/twin_valley_stadium.glb' },
     { mapId: 'hex_wave',     file: 'hex_wave_stadium.glb',     url: './assets/models/maps/hex_wave_stadium.glb' },
     { mapId: 'quad_dome',    file: 'quad_dome_stadium.glb',    url: './assets/models/maps/quad_dome_stadium.glb' }
@@ -1882,46 +1882,144 @@
   }
 
   // ==========================================================================
-  // 5. EXOTIC NON-CIRCULAR 3D TERRAIN MAPS + DUAL-TIER SKY OVERPASS SPEC (v2)
+  // 5. EXOTIC NON-CIRCULAR 3D TERRAIN MAPS + DUAL-TIER SKY OVERPASS SPEC (v3)
   // ==========================================================================
   const SKY_OVERPASS = (() => {
-    const C0X = 0, C0Y = -70, R0 = 315, R_PIT = 148;
-    const C1X = 24, C1Y = 148, R_UNDER = 150, Z_UNDER = 28;
+    const C0X = 0, C0Y = 0, R0 = 455, R_PIT = 165, Z_LOWER = 20;
+    const C1X = 0, C1Y = 140, R_UNDER = 140, Z_UNDER = Z_LOWER;
     const R1_IN = 96, R1_OUT = 216, R1_MID = 156;
-    const UPPER_ANG_MIN = -38 * Math.PI / 180;
-    const UPPER_ANG_MAX = 196 * Math.PI / 180;
-    const lowerMain = (r0) => {
-      if (r0 <= R_PIT) { const u = r0 / R_PIT; return -30 + 54 * u * u; }
-      const u = clamp((r0 - R_PIT) / (R0 - R_PIT), 0, 1);
-      return 24 + 26 * Math.pow(u, 1.6);
-    };
+    const UPPER_ANG_MIN = -20 * Math.PI / 180;
+    const UPPER_ANG_MAX = 186 * Math.PI / 180;
     const Z_UP_MID = 134 + 16 * Math.pow((R1_MID - R1_IN) / (R1_OUT - R1_IN), 1.4);
     const P3 = [C1X + R1_MID * Math.cos(UPPER_ANG_MAX), C1Y + R1_MID * Math.sin(UPPER_ANG_MAX), Z_UP_MID];
     const Q0 = [C1X + R1_MID * Math.cos(UPPER_ANG_MIN), C1Y + R1_MID * Math.sin(UPPER_ANG_MIN), Z_UP_MID];
-    const Q3X = 108, Q3Y = -22, Q3Z = lowerMain(hypot(Q3X - C0X, Q3Y - C0Y));
+    const Q3X = 98, Q3Y = -118, Q3Z = Z_LOWER;
+    const PIER_DEGS = [25, 90, 155];
+    const PIER_R = 204;
+    const RAMP_UP_PTS = [
+      [-188, -130, Z_LOWER],
+      [-176,  -40, Z_LOWER],
+      [-146.2, 38.2, Z_UP_MID],
+      P3
+    ];
+    const RAMP_UP_HW = 60;
+    const RAMP_DN_PTS = [
+      Q0,
+      [121.3, 17.1, Z_UP_MID],
+      [112,  -45, Z_LOWER],
+      [Q3X, Q3Y, Q3Z]
+    ];
+    const RAMP_DN_HW = 60;
+    const LOWER_GAPS = [
+      { angle:  2.83, halfWidth: 0.15 }, // Mid-left knockout gap (~162 deg)
+      { angle: -0.56, halfWidth: 0.15 }  // Front-right knockout gap (~-32 deg)
+    ];
+
+    // Precompute exact solid OBBs for the 3 upper support piers (standing on flat Z_LOWER deck)
+    const PIERS = PIER_DEGS.map((deg) => {
+      const a = deg * Math.PI / 180;
+      const c = Math.cos(a), s = Math.sin(a);
+      return { x: C1X + PIER_R * c, y: C1Y + PIER_R * s, c, s, hx: 20, hy: 15.5 };
+    });
+
+    // Precompute exact solid cylindrical end-posts framing every knockout gap
+    const GAP_POSTS = [];
+    for (const g of LOWER_GAPS) {
+      for (const sgn of [-1, 1]) {
+        const pa = g.angle + sgn * g.halfWidth;
+        GAP_POSTS.push({ x: C0X + (R0 + 12) * Math.cos(pa), y: C0Y + (R0 + 12) * Math.sin(pa), r: 15 });
+      }
+    }
+
+    // Precompute solid capsule-segment walls for the low (non-headroom) portions of both ramps
+    function buildRampWallSegments(pts, hw, lowFromStart) {
+      const N = 32;
+      const HEADROOM_Z = Z_LOWER + 52; // pz >= 72 => deck bottom >= 56 (> 36 mm clear over Z_LOWER=20)
+      const stations = [];
+      for (let i = 0; i <= N; i++) {
+        const t = i / N;
+        const u = 1 - t;
+        const c0 = u*u*u, c1 = 3*u*u*t, c2 = 3*u*t*t, c3 = t*t*t;
+        const px = c0*pts[0][0] + c1*pts[1][0] + c2*pts[2][0] + c3*pts[3][0];
+        const py = c0*pts[0][1] + c1*pts[1][1] + c2*pts[2][1] + c3*pts[3][1];
+        const pz = c0*pts[0][2] + c1*pts[1][2] + c2*pts[2][2] + c3*pts[3][2];
+        const d0 = 3*u*u, d1 = 6*u*t, d2 = 3*t*t;
+        const tx0 = d0*(pts[1][0]-pts[0][0]) + d1*(pts[2][0]-pts[1][0]) + d2*(pts[3][0]-pts[2][0]);
+        const ty0 = d0*(pts[1][1]-pts[0][1]) + d1*(pts[2][1]-pts[1][1]) + d2*(pts[3][1]-pts[2][1]);
+        const tl = Math.hypot(tx0, ty0) || 1;
+        const nx = ty0 / tl, ny = -tx0 / tl;
+        stations.push({ t, px, py, pz, nx, ny, low: pz < HEADROOM_Z });
+      }
+      const segs = [];
+      const wallOffsetOut = hw + 8;
+      const wallOffsetIn  = hw + 4;
+      const wallThickOutR = 10;
+      const wallThickInR  = 7;
+      let cutoffIdx = -1;
+      for (let i = 0; i < N; i++) {
+        const a = stations[i], b = stations[i + 1];
+        if (a.low || b.low) {
+          // Outer wall (-n side)
+          segs.push({
+            ax: a.px - a.nx * wallOffsetOut, ay: a.py - a.ny * wallOffsetOut,
+            bx: b.px - b.nx * wallOffsetOut, by: b.py - b.ny * wallOffsetOut,
+            r: wallThickOutR
+          });
+          // Inner wall (+n side)
+          segs.push({
+            ax: a.px + a.nx * wallOffsetIn, ay: a.py + a.ny * wallOffsetIn,
+            bx: b.px + b.nx * wallOffsetIn, by: b.py + b.ny * wallOffsetIn,
+            r: wallThickInR
+          });
+        }
+        if (lowFromStart && a.low && !b.low) cutoffIdx = i + 1;
+        if (!lowFromStart && !a.low && b.low) cutoffIdx = i;
+      }
+      let cutoffT = lowFromStart ? 0.50 : 0.50;
+      if (cutoffIdx >= 0) {
+        const st = stations[cutoffIdx];
+        cutoffT = st.t;
+        // Solid transverse wedge-blocker across the headroom cutoff so tops cannot tunnel under low ramp
+        segs.push({
+          ax: st.px - st.nx * wallOffsetOut, ay: st.py - st.ny * wallOffsetOut,
+          bx: st.px + st.nx * wallOffsetIn,  by: st.py + st.ny * wallOffsetIn,
+          r: 10
+        });
+      }
+      return { segs, cutoffT };
+    }
+
+    const rampUpCol = buildRampWallSegments(RAMP_UP_PTS, RAMP_UP_HW, true);
+    const rampDnCol = buildRampWallSegments(RAMP_DN_PTS, RAMP_DN_HW, false);
+
     return {
-      C0X, C0Y, R0, R_PIT,
+      C0X, C0Y, R0, R_PIT, Z_LOWER, Z_UP_MID,
       C1X, C1Y, R_UNDER, Z_UNDER,
       R1_IN, R1_OUT, R1_MID,
       UPPER_ANG_MIN, UPPER_ANG_MAX,
       WALL_R: 35, // True visual outer radius clearance so blades never clip walls!
+      PIER_DEGS, PIER_R, PIERS, GAP_POSTS,
       RAMP_UP_PTS: [
-        [-222, -48,  34],
-        [-218,  16,  68],
-        [-146,  52, 114],
+        [-188, -130, Z_LOWER],
+        [-176,  -40, Z_LOWER],
+        [-146.2, 38.2, Z_UP_MID],
         P3
       ],
-      RAMP_UP_HW: 58,
+      RAMP_UP_HW,
       RAMP_DN_PTS: [
         Q0,
-        [128,  18,  96],
-        [116,  -4,  46],
+        [121.3, 17.1, Z_UP_MID],
+        [112,  -45, Z_LOWER],
         [Q3X, Q3Y, Q3Z]
       ],
-      RAMP_DN_HW: 54,
+      RAMP_DN_HW,
+      RAMP_UP_SEGS: rampUpCol.segs,
+      RAMP_UP_CUTOFF_T: rampUpCol.cutoffT,
+      RAMP_DN_SEGS: rampDnCol.segs,
+      RAMP_DN_CUTOFF_T: rampDnCol.cutoffT,
       LOWER_GAPS: [
-        { angle:  2.83, halfWidth: 0.20 }, // Front-left U-cutout dip (~162 deg)
-        { angle: -0.56, halfWidth: 0.20 }  // Front-right dip (~-32 deg)
+        { angle:  2.83, halfWidth: 0.15 }, // Mid-left knockout gap (~162 deg)
+        { angle: -0.56, halfWidth: 0.15 }  // Front-right knockout gap (~-32 deg)
       ]
     };
   })();
@@ -1944,7 +2042,7 @@
       c0*(pts[1][2]-pts[0][2]) + c1*(pts[2][2]-pts[1][2]) + c2*(pts[3][2]-pts[2][2])
     ];
   }
-  function closestBezierT(pts, x, y, samples = 24) {
+  function closestBezierT(pts, x, y, samples = 32) {
     let bestT = 0, bestD2 = Infinity;
     for (let i = 0; i <= samples; i++) {
       const t = i / samples;
@@ -1952,52 +2050,59 @@
       const d2 = (x - p[0])*(x - p[0]) + (y - p[1])*(y - p[1]);
       if (d2 < bestD2) { bestD2 = d2; bestT = t; }
     }
+    // Local ternary refinement for sub-millimeter accuracy along the curve
+    let lo = Math.max(0, bestT - 1 / samples), hi = Math.min(1, bestT + 1 / samples);
+    for (let iter = 0; iter < 5; iter++) {
+      const t1 = lo + (hi - lo) / 3, t2 = hi - (hi - lo) / 3;
+      const p1 = evalBezier(pts, t1), p2 = evalBezier(pts, t2);
+      const d1 = (x - p1[0])*(x - p1[0]) + (y - p1[1])*(y - p1[1]);
+      const d2 = (x - p2[0])*(x - p2[0]) + (y - p2[1])*(y - p2[1]);
+      if (d1 < d2) { hi = t2; if (d1 < bestD2) { bestD2 = d1; bestT = t1; } }
+      else { lo = t1; if (d2 < bestD2) { bestD2 = d2; bestT = t2; } }
+    }
     const p = evalBezier(pts, bestT);
     const tan = evalBezierTan(pts, bestT);
     const tlen = hypot(tan[0], tan[1]) || 1;
     const tx = tan[0] / tlen, ty = tan[1] / tlen;
     const nx = ty, ny = -tx;
-    const lat = (x - p[0]) * nx + (y - p[1]) * ny;
-    return { t: bestT, pt: p, tx, ty, nx, ny, lat, dist: Math.sqrt(bestD2) };
+    const dx = x - p[0], dy = y - p[1];
+    const lat = dx * nx + dy * ny;
+    const along = dx * tx + dy * ty;
+    return { t: bestT, pt: p, tx, ty, nx, ny, lat, along, dist: Math.sqrt(dx*dx + dy*dy) };
   }
   function skyLowerMainZ(r0) {
-    if (r0 <= SKY_OVERPASS.R_PIT) {
-      const u = r0 / SKY_OVERPASS.R_PIT;
-      return -30 + 54 * u * u;
-    }
-    const u = clamp((r0 - SKY_OVERPASS.R_PIT) / (SKY_OVERPASS.R0 - SKY_OVERPASS.R_PIT), 0, 1);
-    return 24 + 26 * Math.pow(u, 1.6);
+    return SKY_OVERPASS.Z_LOWER;
   }
   function skyLowerZ(x, y) {
-    const r0 = hypot(x - SKY_OVERPASS.C0X, y - SKY_OVERPASS.C0Y);
-    const zl = skyLowerMainZ(r0);
-    const r1 = hypot(x - SKY_OVERPASS.C1X, y - SKY_OVERPASS.C1Y);
-    if (r1 < SKY_OVERPASS.R_UNDER) {
-      const zu = SKY_OVERPASS.Z_UNDER + 12 * Math.pow(r1 / SKY_OVERPASS.R_UNDER, 2.2);
-      if (r0 <= SKY_OVERPASS.R0) {
-        const w = clamp((r0 - (SKY_OVERPASS.R0 - 55)) / 55, 0, 1);
-        return zl * (1 - w) + zu * w;
-      }
-      return zu;
-    }
-    return zl;
+    return SKY_OVERPASS.Z_LOWER;
   }
   function skyUpperZ(r1) {
     const u = clamp((r1 - SKY_OVERPASS.R1_IN) / (SKY_OVERPASS.R1_OUT - SKY_OVERPASS.R1_IN), 0, 1);
     return 134 + 16 * Math.pow(u, 1.4);
+  }
+  function skySmoothstep(t) {
+    const c = clamp(t, 0, 1);
+    return c * c * (3 - 2 * c);
+  }
+  function skyUpperBankOffset(u) {
+    const uRad = clamp(0.5 * (1 - u), 0, 1);
+    return (134 + 16 * Math.pow(uRad, 1.4)) - SKY_OVERPASS.Z_UP_MID;
+  }
+  function skyRampZ(pr, hw, isRampUp) {
+    const bw = skySmoothstep(isRampUp ? pr.t : (1 - pr.t));
+    const u = clamp(pr.lat / hw, -1, 1);
+    return pr.pt[2] + bw * skyUpperBankOffset(u);
   }
   function beyFloorZ(bey) {
     if (game.mapId !== 'sky_overpass') return mapHeightZ(bey.x, bey.y);
     if (bey.tier === 1) return skyUpperZ(hypot(bey.x - SKY_OVERPASS.C1X, bey.y - SKY_OVERPASS.C1Y));
     if (bey.tier === 'ramp_up') {
       const pr = closestBezierT(SKY_OVERPASS.RAMP_UP_PTS, bey.x, bey.y);
-      const u = clamp(pr.lat / SKY_OVERPASS.RAMP_UP_HW, -1, 1);
-      return pr.pt[2] + 2.5 * u * u;
+      return skyRampZ(pr, SKY_OVERPASS.RAMP_UP_HW, true);
     }
     if (bey.tier === 'ramp_down') {
       const pr = closestBezierT(SKY_OVERPASS.RAMP_DN_PTS, bey.x, bey.y);
-      const u = clamp(pr.lat / SKY_OVERPASS.RAMP_DN_HW, -1, 1);
-      return pr.pt[2] + 6.5 * u * u;
+      return skyRampZ(pr, SKY_OVERPASS.RAMP_DN_HW, false);
     }
     return skyLowerZ(bey.x, bey.y);
   }
@@ -2041,22 +2146,22 @@
     sky_overpass: {
       id: 'sky_overpass',
       name: '🌉 立交天桥盘',
-      maxR: 390,
+      maxR: 455,
       hasMechanics: true,
       isDualTier: true,
       gaps: SKY_OVERPASS.LOWER_GAPS,
       boundR() { return SKY_OVERPASS.R0; },
       heightZ(x, y) { return skyLowerZ(x, y); },
-      spawns: [ { x: -155, y: -125 }, { x: 155, y: -125 } ],
+      spawns: [ { x: -190, y: -250 }, { x: 190, y: -250 } ],
       springPads: [],
       crystals: [],
-      // Slimmed 5 High-Impact Tactical Buff Pads (1 per element, uncluttered deck!)
+      // 5 High-Impact Tactical Buff Pads (1 per element, wide open flat deck!)
       buffPads: [
-        { id: 0, x:  -78, y:  268, tier: 1, kind: 'lightning', radius: 30, cooldown: 0, maxCooldown: 9.0 },
-        { id: 1, x:   78, y:  294, tier: 1, kind: 'flame',     radius: 30, cooldown: 0, maxCooldown: 9.0 },
-        { id: 2, x: -176, y: -214, tier: 0, kind: 'shield',    radius: 30, cooldown: 0, maxCooldown: 9.0 },
-        { id: 3, x:  176, y: -214, tier: 0, kind: 'gear',      radius: 30, cooldown: 0, maxCooldown: 9.0 },
-        { id: 4, x:   24, y:  148, tier: 0, kind: 'vortex',    radius: 40, cooldown: 0, maxCooldown: 3.5 }
+        { id: 0, x:  -98, y:  258, tier: 1, kind: 'lightning', radius: 30, cooldown: 0, maxCooldown: 9.0 },
+        { id: 1, x:   98, y:  258, tier: 1, kind: 'flame',     radius: 30, cooldown: 0, maxCooldown: 9.0 },
+        { id: 2, x: -320, y: -140, tier: 0, kind: 'shield',    radius: 30, cooldown: 0, maxCooldown: 9.0 },
+        { id: 3, x:  320, y: -140, tier: 0, kind: 'gear',      radius: 30, cooldown: 0, maxCooldown: 9.0 },
+        { id: 4, x:    0, y:  140, tier: 0, kind: 'vortex',    radius: 40, cooldown: 0, maxCooldown: 3.5 }
       ]
     },
     twin_valley: {
@@ -2528,13 +2633,12 @@
           );
         }
       }
-      mbFloor.addRingArc(SKY_OVERPASS.R1_IN, SKY_OVERPASS.R1_OUT, 132, 146, 0, Math.PI * 2, 48, [0.24, 0.29, 0.38], [0.16, 0.22, 0.30], [0.34, 0.40, 0.50]);
-      // Offset upper fallback ring to C1
-      const mbUp = new MeshBuilder();
-      for (let si = 0; si < 48; si++) {
-        const a0 = (Math.PI * 2 * si) / 48, a1 = (Math.PI * 2 * (si + 1)) / 48;
-        const c0=Math.cos(a0), s0=Math.sin(a0), c1=Math.cos(a1), s1=Math.sin(a1);
-        const cx=SKY_OVERPASS.C1X, cy=SKY_OVERPASS.C1Y, ri=SKY_OVERPASS.R1_IN, ro=SKY_OVERPASS.R1_OUT;
+      const cx = SKY_OVERPASS.C1X, cy = SKY_OVERPASS.C1Y, ri = SKY_OVERPASS.R1_IN, ro = SKY_OVERPASS.R1_OUT;
+      for (let si = 0; si < 40; si++) {
+        const a0 = SKY_OVERPASS.UPPER_ANG_MIN + (SKY_OVERPASS.UPPER_ANG_MAX - SKY_OVERPASS.UPPER_ANG_MIN) * (si / 40);
+        const a1 = SKY_OVERPASS.UPPER_ANG_MIN + (SKY_OVERPASS.UPPER_ANG_MAX - SKY_OVERPASS.UPPER_ANG_MIN) * ((si + 1) / 40);
+        const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+        mbFloor.quad([cx+c0*ri,cy+s0*ri,134],[cx+c0*ro,cy+s0*ro,150],[cx+c1*ro,cy+s1*ro,150],[cx+c1*ri,cy+s1*ri,134],[0.24,0.29,0.38]);
         mbRails.quad([cx+c0*ri,cy+s0*ri,135],[cx+c0*(ri+6),cy+s0*(ri+6),135],[cx+c1*(ri+6),cy+s1*(ri+6),135],[cx+c1*ri,cy+s1*ri,135],[0.15,0.85,1.0]);
         mbHazards.quad([cx+c0*(ro-8),cy+s0*(ro-8),151],[cx+c0*ro,cy+s0*ro,151],[cx+c1*ro,cy+s1*ro,151],[cx+c1*(ro-8),cy+s1*(ro-8),151],[1.0,0.56,0.14]);
       }
@@ -3251,8 +3355,8 @@
               spawnCallout(bey.x, bey.y, pz + 46, '⚙ 齿轮稳转!', meta.col, 1.12);
             } else if (bp.kind === 'vortex') {
               bey.rpm = Math.min(bey.maxRpm, bey.rpm + 420);
-              const tx = SKY_OVERPASS.C0X + (Math.random() - 0.5) * 90;
-              const ty = SKY_OVERPASS.C0Y + (Math.random() - 0.5) * 70;
+              const tx = SKY_OVERPASS.C0X + (Math.random() - 0.5) * 160;
+              const ty = SKY_OVERPASS.C0Y - 210 + (Math.random() - 0.5) * 90;
               const ft = 0.85, g = 980;
               bey.vx = (tx - bey.x) / ft; bey.vy = (ty - bey.y) / ft;
               bey.vz = 0.5 * g * ft + (skyLowerZ(tx, ty) - bey.z) / ft;
@@ -3432,6 +3536,303 @@
     } else ai.thrustActive = false;
   }
 
+  function skyPlayWallHit(bey, impactV, nx, ny, allowEffects) {
+    if (!allowEffects || impactV <= 130) return;
+    const intensity = clamp(impactV / 420, 0.25, 1.1);
+    sound.playBumperBounce(intensity);
+    game.shakeIntensity = Math.max(game.shakeIntensity, intensity * 4.5);
+    spawn3DSparks(
+      bey.x - nx * SKY_OVERPASS.WALL_R * 0.7,
+      bey.y - ny * SKY_OVERPASS.WALL_R * 0.7,
+      bey.z + 15,
+      Math.floor(5 + intensity * 6),
+      bey.spec.rgb, [0.5, 0.85, 1.0], 210
+    );
+  }
+
+  function collideCirclePoint(bey, cx, cy, cr, bounce, allowEffects) {
+    const minDist = SKY_OVERPASS.WALL_R + cr;
+    const dx = bey.x - cx, dy = bey.y - cy;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= minDist * minDist) return false;
+    const d = Math.sqrt(d2) || 0.001;
+    const nx = dx / d, ny = dy / d;
+    bey.x = cx + nx * minDist;
+    bey.y = cy + ny * minDist;
+    const vn = bey.vx * nx + bey.vy * ny;
+    if (vn < 0) {
+      bey.vx -= (1 + bounce) * vn * nx;
+      bey.vy -= (1 + bounce) * vn * ny;
+      bey.rpm = Math.max(0, bey.rpm - (-vn) * 0.16 * bey.spec.rpmHitLossMult);
+      skyPlayWallHit(bey, -vn, nx, ny, allowEffects);
+    }
+    return true;
+  }
+
+  function collideCircleSegment(bey, ax, ay, bx, by, segR, bounce, allowEffects) {
+    const abx = bx - ax, aby = by - ay;
+    const ab2 = abx * abx + aby * aby;
+    let t = 0;
+    if (ab2 > 1e-6) t = clamp(((bey.x - ax) * abx + (bey.y - ay) * aby) / ab2, 0, 1);
+    const cx = ax + abx * t, cy = ay + aby * t;
+    return collideCirclePoint(bey, cx, cy, segR, bounce, allowEffects);
+  }
+
+  function collideCircleOBB(bey, obb, bounce, allowEffects) {
+    const rx = bey.x - obb.x, ry = bey.y - obb.y;
+    // Transform center into pier's local rotated frame
+    const lx =  rx * obb.c + ry * obb.s;
+    const ly = -rx * obb.s + ry * obb.c;
+    const clx = clamp(lx, -obb.hx, obb.hx);
+    const cly = clamp(ly, -obb.hy, obb.hy);
+    const dlx = lx - clx, dly = ly - cly;
+    const r = SKY_OVERPASS.WALL_R;
+    const d2 = dlx * dlx + dly * dly;
+    if (d2 >= r * r) return false;
+    let lnx = 0, lny = 0, pen = 0;
+    if (d2 > 1e-6) {
+      const d = Math.sqrt(d2);
+      lnx = dlx / d; lny = dly / d;
+      pen = r - d;
+    } else {
+      // Center deep inside OBB: push out along nearest face
+      const px = obb.hx - Math.abs(lx), py = obb.hy - Math.abs(ly);
+      if (px < py) { lnx = lx >= 0 ? 1 : -1; pen = px + r; }
+      else { lny = ly >= 0 ? 1 : -1; pen = py + r; }
+    }
+    // Transform normal back to world frame
+    const nx = lnx * obb.c - lny * obb.s;
+    const ny = lnx * obb.s + lny * obb.c;
+    bey.x += nx * pen;
+    bey.y += ny * pen;
+    const vn = bey.vx * nx + bey.vy * ny;
+    if (vn < 0) {
+      bey.vx -= (1 + bounce) * vn * nx;
+      bey.vy -= (1 + bounce) * vn * ny;
+      bey.rpm = Math.max(0, bey.rpm - (-vn) * 0.18 * bey.spec.rpmHitLossMult);
+      skyPlayWallHit(bey, -vn, nx, ny, allowEffects);
+    }
+    return true;
+  }
+
+  function enforceSkyOverpassLowerWall(bey, allowRingOut, allowEffects) {
+    const WALL_R = SKY_OVERPASS.WALL_R;
+    // First resolve solid corner end-posts guarding each knockout gap
+    for (const post of SKY_OVERPASS.GAP_POSTS) {
+      collideCirclePoint(bey, post.x, post.y, post.r, 0.78, allowEffects);
+    }
+    const dx0 = bey.x - SKY_OVERPASS.C0X, dy0 = bey.y - SKY_OVERPASS.C0Y;
+    const r0 = hypot(dx0, dy0) || 1;
+    const maxR = SKY_OVERPASS.R0 - WALL_R;
+    if (r0 <= maxR) return;
+
+    const ang0 = Math.atan2(dy0, dx0);
+    const nx = dx0 / r0, ny = dy0 / r0;
+    const inGap = SKY_OVERPASS.LOWER_GAPS.some(g => Math.abs(angleDiff(ang0, g.angle)) < g.halfWidth);
+
+    // Solid outer perimeter wall everywhere except the explicit knockout gaps (ZERO overRim tunneling!)
+    if (!inGap) {
+      bey.x = SKY_OVERPASS.C0X + nx * maxR;
+      bey.y = SKY_OVERPASS.C0Y + ny * maxR;
+      const outV = bey.vx * nx + bey.vy * ny;
+      if (outV > 0) {
+        bey.vx -= 1.84 * outV * nx;
+        bey.vy -= 1.84 * outV * ny;
+        bey.rpm = Math.max(0, bey.rpm - outV * 0.21 * bey.spec.rpmHitLossMult);
+        skyPlayWallHit(bey, outV, -nx, -ny, allowEffects);
+      }
+      return;
+    }
+
+    if (allowRingOut && r0 > SKY_OVERPASS.R0 + WALL_R * 0.45) {
+      bey.ringedOut = true; bey.alive = false;
+      bey.vx += nx * 195; bey.vy += ny * 195; bey.vz = 155;
+      spawn3DShockwave(bey.x, bey.y, bey.z + 15, 155, [1.0, 0.28, 0.2], 0.48);
+      spawn3DSparks(bey.x, bey.y, bey.z + 15, 24, bey.spec.rgb, [1, 1, 1], 320);
+      triggerMatchEnd(bey === ai ? 'player' : 'ai', 'ringout');
+    }
+  }
+
+  function enforceSkyOverpassConstraints(bey, allowEffects = true) {
+    if (bey.ringedOut || !bey.alive) return;
+    const WALL_R = SKY_OVERPASS.WALL_R;
+
+    if (bey.airborne) {
+      // Airborne tops below wall/pier top still collide solidly with outer walls & piers
+      if (bey.z < SKY_OVERPASS.Z_LOWER + 48) {
+        for (const pier of SKY_OVERPASS.PIERS) collideCircleOBB(bey, pier, 0.72, allowEffects);
+        enforceSkyOverpassLowerWall(bey, true, allowEffects);
+      } else if (bey.z < 142) {
+        for (const pier of SKY_OVERPASS.PIERS) collideCircleOBB(bey, pier, 0.72, allowEffects);
+      }
+      return;
+    }
+
+    if (bey.tier === 'ramp_up') {
+      const pr = closestBezierT(SKY_OVERPASS.RAMP_UP_PTS, bey.x, bey.y);
+      bey.rampT = pr.t;
+      const limit = SKY_OVERPASS.RAMP_UP_HW - WALL_R;
+      if (Math.abs(pr.lat) > limit) {
+        const sgn = Math.sign(pr.lat) || 1;
+        bey.x = pr.pt[0] + pr.nx * limit * sgn;
+        bey.y = pr.pt[1] + pr.ny * limit * sgn;
+        const vn = bey.vx * pr.nx + bey.vy * pr.ny;
+        if (vn * sgn > 0) {
+          bey.vx -= 1.65 * vn * pr.nx; bey.vy -= 1.65 * vn * pr.ny;
+          skyPlayWallHit(bey, Math.abs(vn), -pr.nx * sgn, -pr.ny * sgn, allowEffects);
+        }
+      }
+      bey.z = skyRampZ(pr, SKY_OVERPASS.RAMP_UP_HW, true);
+      const vAlong = bey.vx * pr.tx + bey.vy * pr.ty;
+      if (pr.t >= 0.96) {
+        bey.tier = 1;
+        if (allowEffects) {
+          bey.vx += pr.tx * 150; bey.vy += pr.ty * 150;
+          spawnCallout(bey.x, bey.y, bey.z + 42, '登上天桥上层!', '#38d9ff', 1.1);
+        }
+      } else if (pr.t <= 0.015 && (vAlong < -12 || pr.along < -6)) {
+        bey.tier = 0;
+        bey.z = SKY_OVERPASS.Z_LOWER;
+      }
+      return;
+    }
+
+    if (bey.tier === 'ramp_down') {
+      const pr = closestBezierT(SKY_OVERPASS.RAMP_DN_PTS, bey.x, bey.y);
+      bey.rampT = pr.t;
+      const limit = SKY_OVERPASS.RAMP_DN_HW - WALL_R;
+      if (Math.abs(pr.lat) > limit) {
+        const sgn = Math.sign(pr.lat) || 1;
+        bey.x = pr.pt[0] + pr.nx * limit * sgn;
+        bey.y = pr.pt[1] + pr.ny * limit * sgn;
+        const vn = bey.vx * pr.nx + bey.vy * pr.ny;
+        if (vn * sgn > 0) {
+          bey.vx -= 1.55 * vn * pr.nx; bey.vy -= 1.55 * vn * pr.ny;
+          skyPlayWallHit(bey, Math.abs(vn), -pr.nx * sgn, -pr.ny * sgn, allowEffects);
+        }
+      }
+      bey.z = skyRampZ(pr, SKY_OVERPASS.RAMP_DN_HW, false);
+      const vAlong = bey.vx * pr.tx + bey.vy * pr.ty;
+      if (pr.t >= 0.96) {
+        bey.tier = 0;
+        bey.z = SKY_OVERPASS.Z_LOWER;
+        if (allowEffects && vAlong > 40) {
+          bey.rpm = Math.min(bey.maxRpm, bey.rpm + 220);
+          spawn3DShockwave(bey.x, bey.y, bey.z + 10, 110, [1.0, 0.56, 0.14], 0.36);
+          spawnCallout(bey.x, bey.y, bey.z + 46, '极速俯冲 +220 RPM!', '#ff9b3d', 1.15);
+        }
+      } else if (pr.t <= 0.015 && (vAlong < -15 || pr.along < -6)) {
+        bey.tier = 1;
+      }
+      return;
+    }
+
+    if (bey.tier === 1) {
+      let dx1 = bey.x - SKY_OVERPASS.C1X, dy1 = bey.y - SKY_OVERPASS.C1Y;
+      let r1 = hypot(dx1, dy1) || 1;
+      const nx = dx1 / r1, ny = dy1 / r1;
+
+      // ALWAYS enforce the solid upper outer guard wall first!
+      const upperMaxR = SKY_OVERPASS.R1_OUT - WALL_R;
+      if (r1 > upperMaxR) {
+        bey.x = SKY_OVERPASS.C1X + nx * upperMaxR;
+        bey.y = SKY_OVERPASS.C1Y + ny * upperMaxR;
+        r1 = upperMaxR;
+        const outV = bey.vx * nx + bey.vy * ny;
+        if (outV > 0) {
+          bey.vx -= 1.82 * outV * nx; bey.vy -= 1.82 * outV * ny;
+          skyPlayWallHit(bey, outV, -nx, -ny, allowEffects);
+        }
+      }
+
+      dx1 = bey.x - SKY_OVERPASS.C1X; dy1 = bey.y - SKY_OVERPASS.C1Y;
+      r1 = hypot(dx1, dy1) || 1;
+      const th1 = Math.atan2(dy1, dx1);
+      const th1Pos = th1 < -Math.PI * 0.5 ? th1 + Math.PI * 2 : th1;
+      bey.z = skyUpperZ(r1);
+
+      const minAng = SKY_OVERPASS.UPPER_ANG_MIN + 0.04;
+      const maxAng = SKY_OVERPASS.UPPER_ANG_MAX - 0.04;
+      if (r1 < SKY_OVERPASS.R1_IN - 4) {
+        bey.tier = 0; bey.airborne = true; bey.vz = -40;
+        if (allowEffects) spawnCallout(bey.x, bey.y, bey.z + 40, '坠入天窗!', '#4ade80', 1.18);
+      } else if (th1Pos < minAng) {
+        bey.tier = 'ramp_down'; bey.rampT = 0.04;
+      } else if (th1Pos > maxAng) {
+        bey.tier = 'ramp_up'; bey.rampT = 0.94;
+      }
+      return;
+    }
+
+    // Tier 0: Enlarged Flat Lower Deck with 100% solid collision on outer walls, gap posts, piers & ramp exteriors!
+    const up = closestBezierT(SKY_OVERPASS.RAMP_UP_PTS, bey.x, bey.y);
+    const upVAlong = bey.vx * up.tx + bey.vy * up.ty;
+    if (
+      up.along >= -4 &&
+      up.t <= 0.18 &&
+      Math.abs(up.lat) < SKY_OVERPASS.RAMP_UP_HW - WALL_R * 0.65 &&
+      (up.t > 0.04 || upVAlong > 8)
+    ) {
+      bey.tier = 'ramp_up';
+      bey.rampT = up.t;
+      bey.z = skyRampZ(up, SKY_OVERPASS.RAMP_UP_HW, true);
+      return;
+    }
+
+    const dn = closestBezierT(SKY_OVERPASS.RAMP_DN_PTS, bey.x, bey.y);
+    const dnVAlong = bey.vx * dn.tx + bey.vy * dn.ty;
+    if (
+      dn.t >= 0.82 &&
+      dn.along <= 4 &&
+      Math.abs(dn.lat) < SKY_OVERPASS.RAMP_DN_HW - WALL_R * 0.65 &&
+      (dn.t < 0.96 || dnVAlong < -8)
+    ) {
+      bey.tier = 'ramp_down';
+      bey.rampT = dn.t;
+      bey.z = skyRampZ(dn, SKY_OVERPASS.RAMP_DN_HW, false);
+      return;
+    }
+
+    // 2 solver passes guarantee airtight resolution at any wall/pier/ramp corner intersection
+    for (let iter = 0; iter < 2; iter++) {
+      const fx = allowEffects && iter === 0;
+      for (const pier of SKY_OVERPASS.PIERS) {
+        collideCircleOBB(bey, pier, 0.78, fx);
+      }
+      for (const seg of SKY_OVERPASS.RAMP_UP_SEGS) {
+        collideCircleSegment(bey, seg.ax, seg.ay, seg.bx, seg.by, seg.r, 0.72, fx);
+      }
+      for (const seg of SKY_OVERPASS.RAMP_DN_SEGS) {
+        collideCircleSegment(bey, seg.ax, seg.ay, seg.bx, seg.by, seg.r, 0.72, fx);
+      }
+
+      // Safety ejection if a high-energy clash pushed a tier-0 top inside the low solid wedge of a ramp
+      const upChk = closestBezierT(SKY_OVERPASS.RAMP_UP_PTS, bey.x, bey.y);
+      if (upChk.t > 0.14 && upChk.t < SKY_OVERPASS.RAMP_UP_CUTOFF_T && Math.abs(upChk.lat) < SKY_OVERPASS.RAMP_UP_HW + 14 + WALL_R) {
+        const sgn = Math.sign(upChk.lat) || 1;
+        const push = SKY_OVERPASS.RAMP_UP_HW + 14 + WALL_R;
+        bey.x = upChk.pt[0] + upChk.nx * push * sgn;
+        bey.y = upChk.pt[1] + upChk.ny * push * sgn;
+        const vn = bey.vx * upChk.nx + bey.vy * upChk.ny;
+        if (vn * sgn < 0) { bey.vx -= 1.65 * vn * upChk.nx; bey.vy -= 1.65 * vn * upChk.ny; }
+      }
+      const dnChk = closestBezierT(SKY_OVERPASS.RAMP_DN_PTS, bey.x, bey.y);
+      if (dnChk.t > SKY_OVERPASS.RAMP_DN_CUTOFF_T && dnChk.t < 0.86 && Math.abs(dnChk.lat) < SKY_OVERPASS.RAMP_DN_HW + 14 + WALL_R) {
+        const sgn = Math.sign(dnChk.lat) || 1;
+        const push = SKY_OVERPASS.RAMP_DN_HW + 14 + WALL_R;
+        bey.x = dnChk.pt[0] + dnChk.nx * push * sgn;
+        bey.y = dnChk.pt[1] + dnChk.ny * push * sgn;
+        const vn = bey.vx * dnChk.nx + bey.vy * dnChk.ny;
+        if (vn * sgn < 0) { bey.vx -= 1.65 * vn * dnChk.nx; bey.vy -= 1.65 * vn * dnChk.ny; }
+      }
+
+      enforceSkyOverpassLowerWall(bey, iter === 1, fx);
+      if (bey.ringedOut) return;
+    }
+
+    bey.z = SKY_OVERPASS.Z_LOWER;
+  }
+
   function updateSkyOverpassPhysics(bey, other, dt) {
     if (bey.hitFlash > 0) bey.hitFlash = Math.max(0, bey.hitFlash - dt * 4.5);
     if (bey.padImmunity > 0) bey.padImmunity = Math.max(0, bey.padImmunity - dt);
@@ -3454,10 +3855,14 @@
       bey.tiltY = lerp(bey.tiltY, clamp( bey.vx * 0.0006, -0.35, 0.35), dt * 6);
       bey.trail.push({ x: bey.x, y: bey.y, z: bey.z + 16, ult: true });
       while (bey.trail.length > 22) bey.trail.shift();
+      enforceSkyOverpassConstraints(bey, true);
+      if (bey.ringedOut) return;
       const fl = skyLowerZ(bey.x, bey.y);
       if (bey.vz < 0 && bey.z <= fl) {
         bey.z = fl; bey.vz = 0; bey.airborne = false; bey.tier = 0; bey.padImmunity = 0.6;
         bey.vx *= 0.62; bey.vy *= 0.62;
+        enforceSkyOverpassConstraints(bey, true);
+        if (bey.ringedOut) return;
         const landDmg = 10 * bey.spec.defenseMult * (bey.buffDef > 0 ? 0.74 : 1.0);
         bey.hp = Math.max(0, bey.hp - landDmg); bey.hitFlash = 1.0;
         sound.playLandingSlam(); game.shakeIntensity = Math.max(game.shakeIntensity, 10);
@@ -3482,6 +3887,28 @@
       if (bey.ultTimer <= 0) bey.ultActive = false;
     }
 
+    // Tier-specific propulsion / slope forces
+    if (bey.tier === 'ramp_up') {
+      const pr = closestBezierT(SKY_OVERPASS.RAMP_UP_PTS, bey.x, bey.y);
+      bey.vx += pr.tx * 580 * dt; bey.vy += pr.ty * 580 * dt;
+    } else if (bey.tier === 'ramp_down') {
+      const pr = closestBezierT(SKY_OVERPASS.RAMP_DN_PTS, bey.x, bey.y);
+      bey.vx += pr.tx * 920 * dt; bey.vy += pr.ty * 920 * dt;
+    } else if (bey.tier === 1) {
+      const dx1 = bey.x - SKY_OVERPASS.C1X, dy1 = bey.y - SKY_OVERPASS.C1Y;
+      const r1 = hypot(dx1, dy1) || 1;
+      const nx = dx1 / r1, ny = dy1 / r1;
+      bey.vx -= nx * 240 * dt; bey.vy -= ny * 240 * dt;
+      bey.vx += ny * 70 * dt; bey.vy -= nx * 70 * dt;
+    } else {
+      // Flat lower deck: zero gravity slope (gx=0, gy=0), subtle natural gyroscopic drift
+      const dx0 = bey.x - SKY_OVERPASS.C0X, dy0 = bey.y - SKY_OVERPASS.C0Y;
+      const r0 = hypot(dx0, dy0) || 1;
+      const spinFactor = clamp(bey.rpm / bey.maxRpm, 0, 1);
+      bey.vx += (-dy0 / r0) * 32 * spinFactor * dt;
+      bey.vy += ( dx0 / r0) * 32 * spinFactor * dt;
+    }
+
     const drag = Math.pow(bey.ultActive ? 0.996 : 0.9922, dt * 60);
     bey.vx *= drag; bey.vy *= drag;
     const spd = hypot(bey.vx, bey.vy);
@@ -3490,158 +3917,8 @@
 
     bey.x += bey.vx * dt; bey.y += bey.vy * dt;
 
-    const WALL_R = SKY_OVERPASS.WALL_R;
-    if (bey.tier === 'ramp_up') {
-      const pr = closestBezierT(SKY_OVERPASS.RAMP_UP_PTS, bey.x, bey.y);
-      bey.rampT = pr.t;
-      bey.vx += pr.tx * 560 * dt; bey.vy += pr.ty * 560 * dt;
-      const limit = SKY_OVERPASS.RAMP_UP_HW - WALL_R * 0.85;
-      if (Math.abs(pr.lat) > limit) {
-        const sgn = Math.sign(pr.lat);
-        bey.x = pr.pt[0] + pr.nx * limit * sgn;
-        bey.y = pr.pt[1] + pr.ny * limit * sgn;
-        const vn = bey.vx * pr.nx + bey.vy * pr.ny;
-        if (vn * sgn > 0) { bey.vx -= 1.65 * vn * pr.nx; bey.vy -= 1.65 * vn * pr.ny; }
-      }
-      const u = clamp(pr.lat / SKY_OVERPASS.RAMP_UP_HW, -1, 1);
-      bey.z = pr.pt[2] + 2.5 * u * u;
-      if (pr.t >= 0.95) {
-        bey.tier = 1;
-        bey.vx += pr.tx * 160; bey.vy += pr.ty * 160;
-        spawnCallout(bey.x, bey.y, bey.z + 42, '登上天桥上层!', '#38d9ff', 1.1);
-      } else if (pr.t <= 0.02 && bey.vy < -25) {
-        bey.tier = 0;
-      }
-    } else if (bey.tier === 'ramp_down') {
-      const pr = closestBezierT(SKY_OVERPASS.RAMP_DN_PTS, bey.x, bey.y);
-      bey.rampT = pr.t;
-      bey.vx += pr.tx * 920 * dt; bey.vy += pr.ty * 920 * dt;
-      const limit = SKY_OVERPASS.RAMP_DN_HW - WALL_R * 0.85;
-      if (Math.abs(pr.lat) > limit) {
-        const sgn = Math.sign(pr.lat);
-        bey.x = pr.pt[0] + pr.nx * limit * sgn;
-        bey.y = pr.pt[1] + pr.ny * limit * sgn;
-        const vn = bey.vx * pr.nx + bey.vy * pr.ny;
-        if (vn * sgn > 0) { bey.vx -= 1.55 * vn * pr.nx; bey.vy -= 1.55 * vn * pr.ny; }
-      }
-      const u = clamp(pr.lat / SKY_OVERPASS.RAMP_DN_HW, -1, 1);
-      bey.z = pr.pt[2] + 6.0 * u * u;
-      if (pr.t >= 0.94) {
-        bey.tier = 0;
-        bey.rpm = Math.min(bey.maxRpm, bey.rpm + 220);
-        spawn3DShockwave(bey.x, bey.y, bey.z + 10, 110, [1.0, 0.56, 0.14], 0.36);
-        spawnCallout(bey.x, bey.y, bey.z + 46, '极速俯冲 +220 RPM!', '#ff9b3d', 1.15);
-      }
-    } else if (bey.tier === 1) {
-      const dx1 = bey.x - SKY_OVERPASS.C1X, dy1 = bey.y - SKY_OVERPASS.C1Y;
-      const r1 = hypot(dx1, dy1) || 1;
-      const th1 = Math.atan2(dy1, dx1);
-      const th1Pos = th1 < -Math.PI * 0.5 ? th1 + Math.PI * 2 : th1;
-      const nx = dx1 / r1, ny = dy1 / r1;
-      bey.vx -= nx * 240 * dt; bey.vy -= ny * 240 * dt;
-      bey.vx += ny * 70 * dt; bey.vy -= nx * 70 * dt;
-      bey.z = skyUpperZ(r1);
-
-      const minAng = SKY_OVERPASS.UPPER_ANG_MIN + 0.05;
-      const maxAng = SKY_OVERPASS.UPPER_ANG_MAX - 0.05;
-      if (r1 < SKY_OVERPASS.R1_IN - 4) {
-        bey.tier = 0; bey.airborne = true; bey.vz = -40;
-        spawnCallout(bey.x, bey.y, bey.z + 40, '坠入天窗!', '#4ade80', 1.18);
-      } else if (th1Pos < minAng) {
-        // Seamless handoff off right horseshoe end into concave dive chute!
-        bey.tier = 'ramp_down'; bey.rampT = 0.04;
-      } else if (th1Pos > maxAng) {
-        // Seamless handoff back onto left ascending ramp!
-        bey.tier = 'ramp_up'; bey.rampT = 0.92;
-      } else if (r1 > SKY_OVERPASS.R1_OUT - WALL_R) {
-        bey.x = SKY_OVERPASS.C1X + nx * (SKY_OVERPASS.R1_OUT - WALL_R);
-        bey.y = SKY_OVERPASS.C1Y + ny * (SKY_OVERPASS.R1_OUT - WALL_R);
-        const outV = bey.vx * nx + bey.vy * ny;
-        if (outV > 0) {
-          bey.vx -= 1.82 * outV * nx; bey.vy -= 1.82 * outV * ny;
-          if (outV > 130) { sound.playBumperBounce(clamp(outV / 420, 0.25, 1)); spawn3DSparks(bey.x, bey.y, bey.z + 14, 6, bey.spec.rgb, [0.5, 0.85, 1], 180); }
-        }
-      }
-    } else {
-      // Tier 0: Lower Main Deck ∪ Under-Bridge Catch Bay + Solid Ramp/Chute Wall Collision!
-      const dx0 = bey.x - SKY_OVERPASS.C0X, dy0 = bey.y - SKY_OVERPASS.C0Y;
-      const r0 = hypot(dx0, dy0) || 1;
-      const ang0 = Math.atan2(dy0, dx0);
-      const eps = 3.5;
-      const gx = (skyLowerZ(bey.x + eps, bey.y) - skyLowerZ(bey.x - eps, bey.y)) / (2 * eps);
-      const gy = (skyLowerZ(bey.x, bey.y + eps) - skyLowerZ(bey.x, bey.y - eps)) / (2 * eps);
-      bey.vx -= gx * 1450 * dt; bey.vy -= gy * 1450 * dt;
-      bey.vx += (-dy0 / r0) * 48 * clamp(bey.rpm / bey.maxRpm, 0, 1) * dt;
-      bey.vy += ( dx0 / r0) * 48 * clamp(bey.rpm / bey.maxRpm, 0, 1) * dt;
-      bey.z = skyLowerZ(bey.x, bey.y);
-
-      const up = closestBezierT(SKY_OVERPASS.RAMP_UP_PTS, bey.x, bey.y);
-      const dn = closestBezierT(SKY_OVERPASS.RAMP_DN_PTS, bey.x, bey.y);
-      if (up.t < 0.25 && Math.abs(up.lat) < SKY_OVERPASS.RAMP_UP_HW - 6 && bey.vy > 15) {
-        bey.tier = 'ramp_up'; bey.rampT = up.t;
-      } else {
-        // Deflect lower-deck Beyblades cleanly off solid dive chute exterior walls!
-        if (dn.t > 0.18 && dn.t < 0.90 && Math.abs(dn.lat) < SKY_OVERPASS.RAMP_DN_HW + WALL_R && dn.pt[2] < bey.z + 52) {
-          const sgn = Math.sign(dn.lat) || 1;
-          const push = SKY_OVERPASS.RAMP_DN_HW + WALL_R;
-          bey.x = dn.pt[0] + dn.nx * push * sgn;
-          bey.y = dn.pt[1] + dn.ny * push * sgn;
-          const vn = bey.vx * dn.nx + bey.vy * dn.ny;
-          if (vn * sgn < 0) { bey.vx -= 1.65 * vn * dn.nx; bey.vy -= 1.65 * vn * dn.ny; }
-        }
-        // Deflect lower-deck Beyblades cleanly off elevated side of ascending ramp!
-        if (up.t >= 0.25 && up.t < 0.85 && Math.abs(up.lat) < SKY_OVERPASS.RAMP_UP_HW + WALL_R && up.pt[2] < bey.z + 52) {
-          const sgn = Math.sign(up.lat) || 1;
-          const push = SKY_OVERPASS.RAMP_UP_HW + WALL_R;
-          bey.x = up.pt[0] + up.nx * push * sgn;
-          bey.y = up.pt[1] + up.ny * push * sgn;
-          const vn = bey.vx * up.nx + bey.vy * up.ny;
-          if (vn * sgn < 0) { bey.vx -= 1.65 * vn * up.nx; bey.vy -= 1.65 * vn * up.ny; }
-        }
-
-        // Unified smooth boundary: inside Lower Main Circle OR inside Under-Bridge Bay!
-        const dx1 = bey.x - SKY_OVERPASS.C1X, dy1 = bey.y - SKY_OVERPASS.C1Y;
-        const r1 = hypot(dx1, dy1) || 1;
-        const inMain = r0 <= SKY_OVERPASS.R0 - WALL_R;
-        const inBay  = (r1 <= SKY_OVERPASS.R_UNDER - WALL_R && bey.y > 10);
-        if (!inMain && !inBay) {
-          if (bey.y > 40 && r1 > SKY_OVERPASS.R_UNDER - WALL_R) {
-            const nx1 = dx1 / r1, ny1 = dy1 / r1;
-            bey.x = SKY_OVERPASS.C1X + nx1 * (SKY_OVERPASS.R_UNDER - WALL_R);
-            bey.y = SKY_OVERPASS.C1Y + ny1 * (SKY_OVERPASS.R_UNDER - WALL_R);
-            const ov = bey.vx * nx1 + bey.vy * ny1;
-            if (ov > 0) { bey.vx -= 1.8 * ov * nx1; bey.vy -= 1.8 * ov * ny1; }
-          } else {
-            const nx = dx0 / r0, ny = dy0 / r0;
-            const outV = bey.vx * nx + bey.vy * ny;
-            const inGap = SKY_OVERPASS.LOWER_GAPS.some(g => Math.abs(angleDiff(ang0, g.angle)) < g.halfWidth);
-            const overRim = outV > 680 && !bey.ultActive;
-            if (inGap || overRim) {
-              if (r0 > SKY_OVERPASS.R0 + WALL_R * 0.35) {
-                bey.ringedOut = true; bey.alive = false;
-                bey.vx += nx * 195; bey.vy += ny * 195; bey.vz = 155;
-                spawn3DShockwave(bey.x, bey.y, bey.z + 15, 155, [1.0, 0.28, 0.2], 0.48);
-                spawn3DSparks(bey.x, bey.y, bey.z + 15, 24, bey.spec.rgb, [1, 1, 1], 320);
-                triggerMatchEnd(bey === ai ? 'player' : 'ai', 'ringout');
-              }
-            } else {
-              bey.x = SKY_OVERPASS.C0X + nx * (SKY_OVERPASS.R0 - WALL_R);
-              bey.y = SKY_OVERPASS.C0Y + ny * (SKY_OVERPASS.R0 - WALL_R);
-              if (outV > 0) {
-                bey.vx -= 1.84 * outV * nx; bey.vy -= 1.84 * outV * ny;
-                bey.rpm = Math.max(0, bey.rpm - outV * 0.21 * bey.spec.rpmHitLossMult);
-                if (outV > 130) {
-                  const intensity = clamp(outV / 420, 0.25, 1.1);
-                  sound.playBumperBounce(intensity);
-                  game.shakeIntensity = Math.max(game.shakeIntensity, intensity * 5);
-                  spawn3DSparks(bey.x, bey.y, bey.z + 15, Math.floor(6 + intensity * 6), bey.spec.rgb, [0.5, 0.85, 1.0], 210);
-                }
-              }
-            }
-          }
-        }
-      }
-    }
+    enforceSkyOverpassConstraints(bey, true);
+    if (bey.ringedOut) return;
 
     const stabMult = bey.buffStab > 0 ? 0.55 : 1.0;
     const lowRpmPenalty = bey.rpm < 900 ? 85 : 0;
@@ -4091,18 +4368,18 @@
       const airZoom = clamp(maxJumpZ * 0.45, 0, 65);
       if (game.camMode === 'low') {
         if (game.mapId === 'sky_overpass') {
-          desiredEye = [midX * 1.1, -740 - airZoom * 0.5 + midY * 0.4, 390 + airZoom];
-          desiredTarget = [midX, 24 + midY * 0.45, 52 + airZoom * 0.25];
-          desiredFov = 46 * Math.PI / 180;
+          desiredEye = [midX * 1.1, -935 - airZoom * 0.5 + midY * 0.4, 485 + airZoom];
+          desiredTarget = [midX, 18 + midY * 0.45, 42 + airZoom * 0.25];
+          desiredFov = 47 * Math.PI / 180;
         } else {
           desiredEye = [midX * 1.15, -660 - airZoom * 0.6 + midY * 0.4, 345 + airZoom];
           desiredTarget = [midX, 20 + midY * 0.5, 24 + airZoom * 0.3];
           desiredFov = 46 * Math.PI / 180;
         }
       } else if (game.mapId === 'sky_overpass') {
-        desiredEye = [midX, -715 - airZoom * 0.45 + midY * 0.35, 585 + airZoom];
-        desiredTarget = [midX, 14 + midY * 0.45, 46 + airZoom * 0.22];
-        desiredFov = 45 * Math.PI / 180;
+        desiredEye = [midX, -900 - airZoom * 0.45 + midY * 0.35, 765 + airZoom];
+        desiredTarget = [midX, 12 + midY * 0.45, 36 + airZoom * 0.22];
+        desiredFov = 46 * Math.PI / 180;
       } else {
         desiredEye = [midX, -615 - airZoom * 0.5 + midY * 0.4, 540 + airZoom];
         desiredTarget = [midX, 10 + midY * 0.5, 16 + airZoom * 0.25];
@@ -4932,14 +5209,27 @@
           else updateAIControl(simDt);
         }
         updateMapMechanics(simDt);
-        updateBeybladePhysics(player, ai, simDt);
-        updateBeybladePhysics(ai, player, simDt);
-        resolveBeybladeCollision();
+        const substeps = game.mapId === 'sky_overpass' ? clamp(Math.ceil(simDt / 0.008), 2, 4) : 1;
+        const subDt = simDt / substeps;
+        for (let s = 0; s < substeps; s++) {
+          updateBeybladePhysics(player, ai, subDt);
+          updateBeybladePhysics(ai, player, subDt);
+          resolveBeybladeCollision();
+          if (game.mapId === 'sky_overpass') {
+            enforceSkyOverpassConstraints(player, false);
+            enforceSkyOverpassConstraints(ai, false);
+          }
+          if (game.phase !== 'battle') break;
+        }
         checkSpinOutVictory();
         sound.updateSpinHum((player.rpm + ai.rpm) * 0.5, true);
       } else if (game.phase === 'ended') {
-        if (!player.burst) updateBeybladePhysics(player, ai, simDt * 0.8);
-        if (!ai.burst) updateBeybladePhysics(ai, player, simDt * 0.8);
+        const endSub = game.mapId === 'sky_overpass' ? 2 : 1;
+        const endDt = (simDt * 0.8) / endSub;
+        for (let s = 0; s < endSub; s++) {
+          if (!player.burst) updateBeybladePhysics(player, ai, endDt);
+          if (!ai.burst) updateBeybladePhysics(ai, player, endDt);
+        }
       } else if (game.phase === 'aim') {
         updatePvpAimControls(simDt);
         player.spinAngle += simDt * 2.2;

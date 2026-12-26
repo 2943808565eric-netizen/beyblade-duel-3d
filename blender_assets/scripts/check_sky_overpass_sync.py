@@ -19,6 +19,9 @@ PY_PATH = os.path.join(WORKSPACE, "blender_assets", "scripts", "build_sky_overpa
 HTML_PATH = os.path.join(WORKSPACE, "beyblade_duel_3d.html")
 
 
+EXPORT_PY_PATH = os.path.join(WORKSPACE, "blender_assets", "scripts", "export_sky_overpass_glb.py")
+
+
 def _safe_eval(node, env):
     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float, str)):
         return node.value
@@ -59,11 +62,23 @@ def parse_py_constants(path):
                 for el, v in zip(tgt.elts, val):
                     if isinstance(el, ast.Name):
                         vals[el.id] = v
+    if "R1_IN" in vals and "R1_OUT" in vals and "R1_MID" in vals:
+        u_mid = max(0.0, min(1.0, (vals["R1_MID"] - vals["R1_IN"]) / (vals["R1_OUT"] - vals["R1_IN"])))
+        vals["Z_UP_MID"] = 134.0 + 16.0 * (u_mid ** 1.4)
     for name in ("RAMP_UP_PTS", "RAMP_DN_PTS"):
         m = re.search(rf"{name}\s*=\s*\[(.*?)\n\]", src, re.S)
         if m:
-            tuples = re.findall(r"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)", m.group(1))
-            vals[name + "_LIT"] = [[float(x) for x in t] for t in tuples]
+            tuples = re.findall(r"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?|Z_LOWER|Z_UP_MID)\s*\)", m.group(1))
+            parsed = []
+            for x, y, z in tuples:
+                if z == "Z_LOWER":
+                    zv = vals["Z_LOWER"]
+                elif z == "Z_UP_MID":
+                    zv = vals["Z_UP_MID"]
+                else:
+                    zv = float(z)
+                parsed.append([float(x), float(y), float(zv)])
+            vals[name + "_LIT"] = parsed
     return vals
 
 
@@ -76,10 +91,15 @@ def parse_html_constants(path):
         raise RuntimeError("Could not locate SKY_OVERPASS block in beyblade_duel_3d.html")
     block = m_block.group(1)
 
-    for key in ("C0X", "C0Y", "R0", "R_PIT", "C1X", "C1Y", "R_UNDER", "Z_UNDER", "R1_IN", "R1_OUT", "R1_MID", "Q3X", "Q3Y", "RAMP_UP_HW", "RAMP_DN_HW"):
-        m = re.search(rf"\b{key}\s*[:=]\s*(-?\d+(?:\.\d+)?)", block)
+    for key in ("C0X", "C0Y", "R0", "R_PIT", "Z_LOWER", "C1X", "C1Y", "R_UNDER", "Z_UNDER", "R1_IN", "R1_OUT", "R1_MID", "Q3X", "Q3Y", "RAMP_UP_HW", "RAMP_DN_HW", "PIER_R"):
+        m = re.search(rf"\b{key}\s*[:=]\s*(-?\d+(?:\.\d+)?|Z_LOWER)", block)
         if m:
-            vals[key] = float(m.group(1))
+            v = m.group(1)
+            vals[key] = vals["Z_LOWER"] if v == "Z_LOWER" else float(v)
+
+    if "R1_IN" in vals and "R1_OUT" in vals and "R1_MID" in vals:
+        u_mid = max(0.0, min(1.0, (vals["R1_MID"] - vals["R1_IN"]) / (vals["R1_OUT"] - vals["R1_IN"])))
+        vals["Z_UP_MID"] = 134.0 + 16.0 * (u_mid ** 1.4)
 
     for key in ("UPPER_ANG_MIN", "UPPER_ANG_MAX"):
         m = re.search(rf"\b{key}\s*=\s*(-?\d+(?:\.\d+)?)\s*\*\s*Math\.PI\s*/\s*180", block)
@@ -93,11 +113,24 @@ def parse_html_constants(path):
             for a, hw in re.findall(r"angle\s*:\s*(-?\d+(?:\.\d+)?)\s*,\s*halfWidth\s*:\s*(-?\d+(?:\.\d+)?)", m_gaps.group(1))
         ]
 
+    m_piers = re.search(r"PIER_DEGS\s*[:=]\s*\[(.*?)\]", block, re.S)
+    if m_piers:
+        vals["PIER_DEGS"] = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", m_piers.group(1))]
+
     for key in ("RAMP_UP_PTS", "RAMP_DN_PTS"):
         m = re.search(rf"{key}\s*:\s*\[(.*?)\n\s*\]", block, re.S)
         if m:
-            pts = re.findall(r"\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]", m.group(1))
-            vals[key + "_LIT"] = [[float(x) for x in p] for p in pts]
+            pts = re.findall(r"\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?|Z_LOWER|Z_UP_MID)\s*\]", m.group(1))
+            parsed = []
+            for x, y, z in pts:
+                if z == "Z_LOWER":
+                    zv = vals["Z_LOWER"]
+                elif z == "Z_UP_MID":
+                    zv = vals["Z_UP_MID"]
+                else:
+                    zv = float(z)
+                parsed.append([float(x), float(y), float(zv)])
+            vals[key + "_LIT"] = parsed
 
     m_pads = re.search(r"sky_overpass\s*:\s*\{.*?buffPads\s*:\s*\[(.*?)\]", src, re.S)
     if m_pads:
@@ -120,6 +153,7 @@ def approx_eq(a, b, eps=1e-6):
 
 def main():
     py_vals = parse_py_constants(PY_PATH)
+    exp_vals = parse_py_constants(EXPORT_PY_PATH)
     html_vals = parse_html_constants(HTML_PATH)
 
     checks = [
@@ -127,6 +161,7 @@ def main():
         ("C0_Y", "C0Y"),
         ("R0", "R0"),
         ("R_PIT", "R_PIT"),
+        ("Z_LOWER", "Z_LOWER"),
         ("C1_X", "C1X"),
         ("C1_Y", "C1Y"),
         ("R_UNDER", "R_UNDER"),
@@ -143,26 +178,29 @@ def main():
         ("RAMP_UP_PTS_LIT", "RAMP_UP_PTS_LIT"),
         ("RAMP_DN_PTS_LIT", "RAMP_DN_PTS_LIT"),
         ("LOWER_GAPS", "LOWER_GAPS"),
+        ("PIER_DEGS", "PIER_DEGS"),
+        ("PIER_R", "PIER_R"),
         ("BUFF_PADS", "BUFF_PADS"),
     ]
 
     errors = []
     for py_key, html_key in checks:
         pv = py_vals.get(py_key)
+        ev = exp_vals.get(py_key)
         hv = html_vals.get(html_key)
-        if pv is None or hv is None:
-            errors.append(f"MISSING  {py_key}={pv!r}  vs  {html_key}={hv!r}")
-        elif not approx_eq(pv, hv):
-            errors.append(f"MISMATCH {py_key}={pv!r}  vs  {html_key}={hv!r}")
+        if pv is None or ev is None or hv is None:
+            errors.append(f"MISSING  blender:{py_key}={pv!r}  export:{py_key}={ev!r}  html:{html_key}={hv!r}")
+        elif not (approx_eq(pv, ev) and approx_eq(pv, hv)):
+            errors.append(f"MISMATCH blender:{py_key}={pv!r}  export:{py_key}={ev!r}  html:{html_key}={hv!r}")
         else:
-            print(f"OK       {py_key} == {html_key}")
+            print(f"OK       {py_key} == {html_key} (3-way)")
 
     if errors:
         print("\nSync check FAILED:")
         for e in errors:
             print("  " + e)
         return 1
-    print(f"\nAll {len(checks)} shared Sky Overpass geometry constants are 100% synced.")
+    print(f"\nAll {len(checks)} shared Sky Overpass geometry constants are 100% synced (Blender + Exporter + HTML).")
     return 0
 
 
